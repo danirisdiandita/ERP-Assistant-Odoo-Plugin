@@ -13,6 +13,7 @@ class TestChatApi(TransactionCase):
     def setUpClass(cls):
         super().setUpClass()
         cls.env["ir.config_parameter"].set_param("erp_assistant.provider", "manual")
+        cls.env["ir.config_parameter"].set_param("erp_assistant.audience", False)
         cls.user = new_test_user(cls.env, login="chat_user", groups="base.group_user")
         cls.other = new_test_user(cls.env, login="chat_other", groups="base.group_user")
         cls.env = cls.env(user=cls.user)

@@ -4,6 +4,7 @@ import { Component, useState } from "@odoo/owl";
 import { Dialog } from "@web/core/dialog/dialog";
 import { _lt, _t } from "@web/core/l10n/translation";
 import { RPCError } from "@web/core/network/rpc_service";
+import { MultiRecordSelector } from "@web/core/record_selectors/multi_record_selector";
 import { useAutofocus, useService } from "@web/core/utils/hooks";
 
 export const TABS = [
@@ -45,13 +46,19 @@ export const TABS = [
     },
 ];
 
+export const AUDIENCES = [
+    { id: "me", label: _lt("Only me") },
+    { id: "everyone", label: _lt("Everyone") },
+    { id: "members", label: _lt("Selected people") },
+];
+
 export class ConnectAIDialog extends Component {
     static template = "erp_assistant.ConnectAIDialog";
-    static components = { Dialog };
+    static components = { Dialog, MultiRecordSelector };
     static props = {
         close: Function,
         onConnected: Function,
-        // From erp.assistant.connection.get_settings(): {provider, model, has_key}.
+        // From erp.assistant.connection.get_settings(): {provider, model, has_key, audience}.
         settings: Object,
         connected: Boolean,
     };
@@ -59,18 +66,43 @@ export class ConnectAIDialog extends Component {
     setup() {
         this.orm = useService("orm");
         this.notification = useService("notification");
+        this.user = useService("user");
         this.tabs = TABS;
+        this.audiences = AUDIENCES;
+        this.userDomain = [["share", "=", false]];
         const { provider, model } = this.props.settings;
         const current = TABS.find((tab) => tab.provider === provider);
         this.state = useState({
             activeId: (current || TABS[0]).id,
             saving: false,
+            audience: this.initialAudience(this.props.settings.audience),
             // One form per tab, so switching tabs keeps what was typed.
             forms: Object.fromEntries(
                 TABS.map((tab) => [tab.id, { apiKey: "", model: tab === current ? model : "", error: "" }])
             ),
         });
         useAutofocus({ refName: "apiKey" });
+    }
+
+    initialAudience({ mode, user_ids }) {
+        const onlyMe = mode === "members" && user_ids.length === 1 && user_ids[0] === this.user.userId;
+        return { id: onlyMe ? "me" : mode, userIds: mode === "members" ? [...user_ids] : [] };
+    }
+
+    get audiencePayload() {
+        const { id, userIds } = this.state.audience;
+        if (id === "everyone") {
+            return { mode: "everyone", user_ids: [] };
+        }
+        return { mode: "members", user_ids: id === "me" ? [this.user.userId] : userIds };
+    }
+
+    setAudience(id) {
+        this.state.audience.id = id;
+    }
+
+    setMembers(userIds) {
+        this.state.audience.userIds = userIds;
     }
 
     get title() {
@@ -101,7 +133,13 @@ export class ConnectAIDialog extends Component {
 
     get canSave() {
         const { apiKey, model } = this.form;
-        return (Boolean(apiKey.trim()) || this.hasKey) && (!this.tab.modelRequired || Boolean(model.trim())) && !this.state.saving;
+        const { id, userIds } = this.state.audience;
+        return (
+            (Boolean(apiKey.trim()) || this.hasKey) &&
+            (!this.tab.modelRequired || Boolean(model.trim())) &&
+            (id !== "members" || userIds.length > 0) &&
+            !this.state.saving
+        );
     }
 
     selectTab(id) {
@@ -123,6 +161,7 @@ export class ConnectAIDialog extends Component {
                 tab.provider,
                 form.apiKey,
                 form.model,
+                this.audiencePayload,
             ]);
         } catch (error) {
             if (!(error instanceof RPCError)) {

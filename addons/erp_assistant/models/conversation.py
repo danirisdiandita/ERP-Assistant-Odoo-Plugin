@@ -1,5 +1,5 @@
 from odoo import _, api, fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import AccessError, UserError
 
 from ..providers import ProviderError, get_provider, resolve_api_key
 from .action import CONVERSATION_KEY
@@ -82,8 +82,11 @@ class ErpAssistantConversation(models.Model):
         text = (text or "").strip()
         if not text:
             raise UserError(_("Type a message first."))
-        if not self.env["erp.assistant.connection"].get_status()["connected"]:
+        status = self.env["erp.assistant.connection"].get_status()
+        if not status["connected"]:
             raise UserError(_("No AI provider is connected. Use the Connect AI button to connect one."))
+        if not status["can_use"]:
+            raise AccessError(_("You don't have access to the AI assistant. Ask your administrator."))
         conversation = self.browse(conversation_id) if conversation_id else self.create({})
         conversation.ensure_one()
         # Always write, even with no values: it bumps write_date so the session

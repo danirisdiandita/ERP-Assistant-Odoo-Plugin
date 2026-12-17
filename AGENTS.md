@@ -196,10 +196,16 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
   is chosen by default. Empty key → the env var from `API_KEY_ENV` in
   `providers/__init__.py` (`ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `OPENROUTER_API_KEY`).
 - **Connection gate**: `erp.assistant.connection.get_status()` returns
-  `{connected, provider, provider_label, can_configure}`, never a key. Connected =
+  `{connected, can_use, provider, provider_label, can_configure}`, never a key. Connected =
   provider set and either `manual` or a key (stored or env var). `send_chat_message`
   refuses with `UserError` when not connected. Admins connect with
-  `save_api_key(provider, api_key, model)`.
+  `save_api_key(provider, api_key, model, audience)`.
+- **Who can use the AI**: the `erp_assistant.audience` system parameter,
+  `{"mode": "everyone" | "members", "user_ids": [...]}`, set in the AI settings
+  dialog (Only me / Everyone / Selected people; "Only me" is `members` with the
+  admin's id). Unset means everyone. `get_status()` adds `can_use`; the chat locks
+  for users who can't, and `_chat_events` refuses them with `AccessError`. Only
+  internal users can be listed.
 - **App access** (`models/access.py`, `erp.assistant.access`): one place for what the
   assistant may touch. Admins set each installed app to `off`, `read` or `draft` in the
   chat's profile menu → **App access** (`AppAccessDialog`); stored as JSON in the

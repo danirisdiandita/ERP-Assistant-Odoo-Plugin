@@ -15,7 +15,7 @@ class TestConnection(TransactionCase):
     def setUpClass(cls):
         super().setUpClass()
         cls.params = cls.env["ir.config_parameter"].sudo()
-        for name in ("provider", "model", "anthropic_api_key", "openai_api_key", "openrouter_api_key"):
+        for name in ("provider", "model", "anthropic_api_key", "openai_api_key", "openrouter_api_key", "audience"):
             cls.params.set_param(f"erp_assistant.{name}", False)
         cls.admin = cls.env.ref("base.user_admin")
         cls.user = new_test_user(cls.env, login="connection_user", groups="base.group_user")
@@ -24,7 +24,7 @@ class TestConnection(TransactionCase):
 
     def test_unset_provider_is_not_connected(self):
         status = self.as_user.get_status()
-        self.assertEqual(status, {"connected": False, "provider": False, "provider_label": False, "can_configure": False})
+        self.assertEqual(status, {"connected": False, "can_use": False, "provider": False, "provider_label": False, "can_configure": False})
 
     def test_provider_without_key_is_not_connected(self):
         self.params.set_param("erp_assistant.provider", "anthropic")
@@ -96,6 +96,7 @@ class TestConnection(TransactionCase):
         self.assertEqual(settings, {
             "provider": "openrouter",
             "model": "openai/gpt-5",
+            "audience": {"mode": "everyone", "user_ids": []},
             "has_key": {"openrouter": True, "anthropic": False, "openai": True},
         })
         self.assertNotIn(KEY[:6], repr(settings))
@@ -133,3 +134,36 @@ class TestConnection(TransactionCase):
             Conversation.send_chat_message(False, "Hello")
         self.assertEqual(Conversation.search_count([]), conversations)
         self.assertEqual(self.env["erp.assistant.message"].search_count([]), messages)
+
+    def connect(self, audience=None):
+        self.as_admin.save_api_key("openrouter", KEY, "some/model", audience)
+
+    def test_everyone_can_use_by_default(self):
+        self.connect()
+        self.assertTrue(self.as_user.get_status()["can_use"])
+        self.assertEqual(self.as_admin.get_settings()["audience"], {"mode": "everyone", "user_ids": []})
+
+    def test_only_listed_people_can_use(self):
+        portal = new_test_user(self.env, login="connection_portal", groups="base.group_portal")
+        self.connect({"mode": "members", "user_ids": [self.admin.id, portal.id, "1; drop"]})
+        self.assertEqual(self.as_admin.get_settings()["audience"], {"mode": "members", "user_ids": [self.admin.id]})
+        self.assertTrue(self.as_admin.get_status()["can_use"])
+        status = self.as_user.get_status()
+        self.assertEqual((status["connected"], status["can_use"]), (True, False))
+        Conversation = self.env["erp.assistant.conversation"].with_user(self.user)
+        with self.assertRaises(AccessError):
+            Conversation.send_chat_message(False, "Hello")
+        self.assertFalse(Conversation.search([("user_id", "=", self.user.id)]))
+
+    def test_members_need_at_least_one_internal_user(self):
+        portal = new_test_user(self.env, login="connection_portal2", groups="base.group_portal")
+        for audience in ({"mode": "members", "user_ids": []}, {"mode": "members", "user_ids": [portal.id]},
+                         {"mode": "nobody"}, "everyone"):
+            with self.subTest(audience=audience), self.assertRaises(UserError):
+                self.connect(audience)
+        self.assertFalse(self.params.get_param("erp_assistant.provider"), "a refused save changes nothing")
+
+    def test_saving_without_audience_keeps_it(self):
+        self.connect({"mode": "members", "user_ids": [self.user.id]})
+        self.as_admin.save_api_key("openrouter", "", "other/model")
+        self.assertEqual(self.as_admin.get_settings()["audience"]["user_ids"], [self.user.id])
