@@ -430,7 +430,8 @@ class ErpAssistantAgent(models.AbstractModel):
             raise UserError(f"No {model} with ID {record_id}. Look the record up first.")
         if record.state not in DRAFT_STATES:
             raise UserError(
-                f"{record.display_name} is not a draft (state: {record.state}). Only drafts can be edited; "
+                f"{clean_text(record.display_name or '', 100)} is not a draft (state: {record.state}). "
+                "Only drafts can be edited; "
                 "the user can change it in Odoo."
             )
         record.write(access._clean_values(model, values))

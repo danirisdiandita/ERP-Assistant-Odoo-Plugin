@@ -391,7 +391,7 @@ class ErpAssistantAccess(models.AbstractModel):
                 raise UserError(
                     _(
                         "%(parent)s is not a draft, so the assistant cannot add to it.",
-                        parent=parent.display_name,
+                        parent=clean_text(parent.display_name or "", 100),
                     )
                 )
 
