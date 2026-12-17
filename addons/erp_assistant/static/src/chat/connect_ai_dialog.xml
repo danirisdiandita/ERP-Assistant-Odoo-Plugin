@@ -37,6 +37,29 @@
                            t-attf-id="o_erp_assistant_model_{{ tab.id }}" t-model="form.model"
                            t-att-placeholder="tab.modelPlaceholder" t-att-disabled="state.saving"/>
                 </div>
+                <div>
+                    <div class="form-label fw-semibold" id="o_erp_assistant_audience_label">Who can use it</div>
+                    <div class="btn-group w-100" role="radiogroup" aria-labelledby="o_erp_assistant_audience_label">
+                        <t t-foreach="audiences" t-as="audience" t-key="audience.id">
+                            <input type="radio" class="btn-check" autocomplete="off" name="o_erp_assistant_audience"
+                                   t-attf-id="o_erp_assistant_audience_{{ audience.id }}"
+                                   t-att-checked="state.audience.id === audience.id" t-att-disabled="state.saving"
+                                   t-on-change="() => this.setAudience(audience.id)"/>
+                            <label class="btn btn-outline-secondary" t-attf-for="o_erp_assistant_audience_{{ audience.id }}"
+                                   t-esc="audience.label"/>
+                        </t>
+                    </div>
+                    <div t-if="state.audience.id === 'members'" class="mt-2 o_erp_assistant_members">
+                        <MultiRecordSelector resModel="'res.users'" resIds="state.audience.userIds"
+                                             domain="userDomain" update.bind="setMembers"
+                                             placeholder.translate="Add people"/>
+                    </div>
+                    <div class="form-text">
+                        <t t-if="state.audience.id === 'me'">Only you can chat. Others see the chat locked.</t>
+                        <t t-elif="state.audience.id === 'everyone'">Every Odoo user can chat with this AI on your key.</t>
+                        <t t-else="">Only the people you add can chat. Others see the chat locked.</t>
+                    </div>
+                </div>
                 <div t-if="form.error" class="alert alert-danger mb-0" role="alert">
                     <i class="fa fa-exclamation-triangle me-2" aria-hidden="true"/>
                     <span t-esc="form.error"/>

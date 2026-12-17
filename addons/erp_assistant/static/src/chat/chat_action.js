@@ -113,7 +113,7 @@ export class ChatAction extends Component {
     }
 
     get isLocked() {
-        return !this.state.connection.connected;
+        return !this.state.connection.can_use;
     }
 
     get canSend() {
@@ -121,7 +121,10 @@ export class ChatAction extends Component {
     }
 
     get composerPlaceholder() {
-        return this.isLocked ? _t("Connect an AI provider to start chatting") : _t("Ask ERP Assistant");
+        if (!this.state.connection.connected) {
+            return _t("Connect an AI provider to start chatting");
+        }
+        return this.isLocked ? _t("Ask your administrator for access to start chatting") : _t("Ask ERP Assistant");
     }
 
     async loadSessions() {

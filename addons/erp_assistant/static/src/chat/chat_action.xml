@@ -178,11 +178,13 @@
             <button t-if="state.connection.can_configure" type="button"
                     class="btn btn-primary o_erp_assistant_connect_button" t-on-click="openAISettings">
                 <i class="fa fa-plug" aria-hidden="true"/>
-                <span>Connect AI</span>
+                <span t-if="state.connection.connected">Open AI settings</span>
+                <span t-else="">Connect AI</span>
             </button>
             <div t-else="" class="o_erp_assistant_connect_notice">
-                <i class="fa fa-plug" aria-hidden="true"/>
-                <span>An administrator needs to connect an AI provider.</span>
+                <i t-attf-class="fa {{ state.connection.connected ? 'fa-lock' : 'fa-plug' }}" aria-hidden="true"/>
+                <span t-if="state.connection.connected">You don't have access to the AI assistant. Ask your administrator.</span>
+                <span t-else="">An administrator needs to connect an AI provider.</span>
             </div>
         </div>
     </t>
