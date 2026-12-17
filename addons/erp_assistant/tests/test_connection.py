@@ -89,6 +89,42 @@ class TestConnection(TransactionCase):
             self.as_user.save_api_key("openrouter", KEY, "openai/gpt-5")
         self.assertFalse(self.params.get_param("erp_assistant.openrouter_api_key"))
 
+    def test_settings_report_saved_keys_without_revealing_them(self):
+        self.as_admin.save_api_key("openrouter", KEY, "openai/gpt-5")
+        with patch.dict(os.environ, {"OPENAI_API_KEY": KEY}):
+            settings = self.as_admin.get_settings()
+        self.assertEqual(settings, {
+            "provider": "openrouter",
+            "model": "openai/gpt-5",
+            "has_key": {"openrouter": True, "anthropic": False, "openai": True},
+        })
+        self.assertNotIn(KEY[:6], repr(settings))
+
+    def test_change_model_keeps_saved_key(self):
+        self.as_admin.save_api_key("openrouter", KEY, "openai/gpt-5")
+        status = self.as_admin.save_api_key("openrouter", "", "anthropic/claude-opus")
+        self.assertTrue(status["connected"])
+        self.assertEqual(self.params.get_param("erp_assistant.openrouter_api_key"), KEY)
+        self.assertEqual(self.params.get_param("erp_assistant.model"), "anthropic/claude-opus")
+
+    def test_switch_back_to_provider_with_saved_key(self):
+        self.as_admin.save_api_key("anthropic", KEY)
+        self.as_admin.save_api_key("openrouter", "sk-other", "openai/gpt-5")
+        status = self.as_admin.save_api_key("anthropic", None, "claude-sonnet-5-5")
+        self.assertEqual((status["provider"], status["connected"]), ("anthropic", True))
+        self.assertEqual(self.params.get_param("erp_assistant.anthropic_api_key"), KEY)
+        self.assertEqual(self.params.get_param("erp_assistant.openrouter_api_key"), "sk-other")
+
+    def test_empty_key_uses_env_var(self):
+        with patch.dict(os.environ, {"ANTHROPIC_API_KEY": KEY}):
+            status = self.as_admin.save_api_key("anthropic", "")
+        self.assertEqual(status["provider"], "anthropic")
+        self.assertFalse(self.params.get_param("erp_assistant.anthropic_api_key"))
+
+    def test_non_admin_cannot_read_settings(self):
+        with self.assertRaises(AccessError):
+            self.as_user.get_settings()
+
     def test_chat_refused_when_not_connected(self):
         Conversation = self.env["erp.assistant.conversation"].with_user(self.user)
         conversations = Conversation.search_count([])

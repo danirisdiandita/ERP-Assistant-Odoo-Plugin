@@ -25,10 +25,25 @@
                         </button>
                     </div>
                 </nav>
-                <div class="o_erp_assistant_user">
-                    <span class="o_erp_assistant_avatar" t-esc="userInitials"/>
-                    <span class="o_erp_assistant_user_name" t-esc="user.name"/>
-                </div>
+                <Dropdown position="'top-start'" class="'o_erp_assistant_user_menu'"
+                          togglerClass="'o_erp_assistant_row o_erp_assistant_user'"
+                          menuClass="'o_erp_assistant_user_dropdown'" title="user.name">
+                    <t t-set-slot="toggler">
+                        <span class="o_erp_assistant_avatar" t-esc="userInitials"/>
+                        <span class="o_erp_assistant_user_name" t-esc="user.name"/>
+                        <i class="fa fa-ellipsis-h ms-auto text-muted" aria-hidden="true"/>
+                    </t>
+                    <DropdownItem t-if="state.connection.can_configure" onSelected="() => this.openAISettings()">
+                        <i class="fa fa-cog me-2" aria-hidden="true"/>Settings
+                        <div class="o_erp_assistant_menu_hint">
+                            <t t-if="state.connection.connected">Provider: <t t-esc="state.connection.provider_label"/></t>
+                            <t t-else="">AI provider and model</t>
+                        </div>
+                    </DropdownItem>
+                    <div t-else="" class="dropdown-item-text text-muted o_erp_assistant_menu_hint">
+                        AI settings are managed by your administrator.
+                    </div>
+                </Dropdown>
             </aside>
 
             <main class="o_erp_assistant_main">
@@ -81,7 +96,7 @@
     <t t-name="erp_assistant.ChatAction.Connect">
         <div t-if="isLocked" class="o_erp_assistant_connect">
             <button t-if="state.connection.can_configure" type="button"
-                    class="btn btn-primary o_erp_assistant_connect_button" t-on-click="openConnectDialog">
+                    class="btn btn-primary o_erp_assistant_connect_button" t-on-click="openAISettings">
                 <i class="fa fa-plug" aria-hidden="true"/>
                 <span>Connect AI</span>
             </button>

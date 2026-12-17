@@ -21,6 +21,12 @@ export const TABS = [
         provider: "anthropic",
         modelRequired: false,
         modelPlaceholder: _lt("claude-opus-5-5 (default)"),
+        models: [
+            { id: "", label: _lt("Claude Opus 5.5 (default)") },
+            { id: "claude-sonnet-5-5", label: _lt("Claude Sonnet 5.5") },
+            { id: "claude-haiku-5-5", label: _lt("Claude Haiku 5.5") },
+            { id: "claude-fable-5-2", label: _lt("Claude Fable 5.2") },
+        ],
         connect: {
             label: _lt("Connect with Claude Code"),
             comingSoon: _lt("Connecting from Claude Code is coming soon. Use an API key for now."),
@@ -42,23 +48,47 @@ export const TABS = [
 export class ConnectAIDialog extends Component {
     static template = "erp_assistant.ConnectAIDialog";
     static components = { Dialog };
-    static props = { close: Function, onConnected: Function };
+    static props = {
+        close: Function,
+        onConnected: Function,
+        // From erp.assistant.connection.get_settings(): {provider, model, has_key}.
+        settings: Object,
+        connected: Boolean,
+    };
 
     setup() {
         this.orm = useService("orm");
         this.notification = useService("notification");
         this.tabs = TABS;
+        const { provider, model } = this.props.settings;
+        const current = TABS.find((tab) => tab.provider === provider);
         this.state = useState({
-            activeId: TABS[0].id,
+            activeId: (current || TABS[0]).id,
             saving: false,
             // One form per tab, so switching tabs keeps what was typed.
-            forms: Object.fromEntries(TABS.map((tab) => [tab.id, { apiKey: "", model: "", error: "" }])),
+            forms: Object.fromEntries(
+                TABS.map((tab) => [tab.id, { apiKey: "", model: tab === current ? model : "", error: "" }])
+            ),
         });
         useAutofocus({ refName: "apiKey" });
     }
 
     get title() {
-        return _t("Connect AI");
+        return this.props.connected ? _t("AI settings") : _t("Connect AI");
+    }
+
+    isCurrent(tab) {
+        return this.props.connected && tab.provider === this.props.settings.provider;
+    }
+
+    get hasKey() {
+        return Boolean(this.props.settings.has_key[this.tab.provider]);
+    }
+
+    get modelOptions() {
+        const { models } = this.tab;
+        const model = this.form.model;
+        return models.some((option) => option.id === model) ? models : [...models, { id: model, label: model }];
     }
 
     get tab() {
@@ -71,7 +101,7 @@ export class ConnectAIDialog extends Component {
 
     get canSave() {
         const { apiKey, model } = this.form;
-        return Boolean(apiKey.trim()) && (!this.tab.modelRequired || Boolean(model.trim())) && !this.state.saving;
+        return (Boolean(apiKey.trim()) || this.hasKey) && (!this.tab.modelRequired || Boolean(model.trim())) && !this.state.saving;
     }
 
     selectTab(id) {
@@ -104,7 +134,9 @@ export class ConnectAIDialog extends Component {
             this.state.saving = false;
         }
         this.props.onConnected(connection);
-        this.notification.add(_t("Connected to %s", tab.label.toString()), { type: "success" });
+        const message = this.props.connected ? _t("Settings saved. Using %s.", tab.label.toString())
+            : _t("Connected to %s", tab.label.toString());
+        this.notification.add(message, { type: "success" });
         this.props.close();
     }
 

@@ -3,6 +3,8 @@
 import { Component, onWillStart, useEffect, useRef, useState } from "@odoo/owl";
 import { _t } from "@web/core/l10n/translation";
 import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
+import { Dropdown } from "@web/core/dropdown/dropdown";
+import { DropdownItem } from "@web/core/dropdown/dropdown_item";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
 import { standardActionServiceProps } from "@web/webclient/actions/action_service";
@@ -14,6 +16,7 @@ const MAX_COMPOSER_HEIGHT = 200;
 
 export class ChatAction extends Component {
     static template = "erp_assistant.ChatAction";
+    static components = { Dropdown, DropdownItem };
     static props = { ...standardActionServiceProps };
 
     toSegments = toSegments;
@@ -88,8 +91,11 @@ export class ChatAction extends Component {
         this.state.connection = await this.orm.call("erp.assistant.connection", "get_status", []);
     }
 
-    openConnectDialog() {
+    async openAISettings() {
+        const settings = await this.orm.call("erp.assistant.connection", "get_settings", []);
         this.dialog.add(ConnectAIDialog, {
+            settings,
+            connected: this.state.connection.connected,
             onConnected: (connection) => {
                 this.state.connection = connection;
             },

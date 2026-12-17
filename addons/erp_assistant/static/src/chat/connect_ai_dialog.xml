@@ -8,8 +8,10 @@
                             t-att-class="{ active: item.id === state.activeId }"
                             t-att-aria-selected="item.id === state.activeId ? 'true' : 'false'"
                             t-att-disabled="state.saving and item.id !== state.activeId"
-                            t-on-click="() => this.selectTab(item.id)"
-                            t-esc="item.label"/>
+                            t-on-click="() => this.selectTab(item.id)">
+                        <t t-esc="item.label"/>
+                        <span t-if="isCurrent(item)" class="badge rounded-pill text-bg-success ms-2">In use</span>
+                    </button>
                 </li>
             </ul>
             <form t-key="tab.id" role="tabpanel" class="d-flex flex-column gap-3" t-on-submit.prevent="save">
@@ -19,13 +21,19 @@
                     </label>
                     <input t-ref="apiKey" type="password" autocomplete="off" class="form-control"
                            t-attf-id="o_erp_assistant_key_{{ tab.id }}" t-model="form.apiKey"
+                           t-att-placeholder="hasKey ? '••••••••  Saved. Leave empty to keep it.' : ''"
                            t-att-disabled="state.saving"/>
                 </div>
                 <div>
                     <label class="form-label fw-semibold" t-attf-for="o_erp_assistant_model_{{ tab.id }}">
-                        Model <span t-if="!tab.modelRequired" class="fw-normal text-muted">(optional)</span>
+                        Model <span t-if="!tab.modelRequired and !tab.models" class="fw-normal text-muted">(optional)</span>
                     </label>
-                    <input type="text" autocomplete="off" class="form-control"
+                    <select t-if="tab.models" class="form-select" t-attf-id="o_erp_assistant_model_{{ tab.id }}"
+                            t-model="form.model" t-att-disabled="state.saving">
+                        <option t-foreach="modelOptions" t-as="option" t-key="option.id"
+                                t-att-value="option.id" t-esc="option.label"/>
+                    </select>
+                    <input t-else="" type="text" autocomplete="off" class="form-control"
                            t-attf-id="o_erp_assistant_model_{{ tab.id }}" t-model="form.model"
                            t-att-placeholder="tab.modelPlaceholder" t-att-disabled="state.saving"/>
                 </div>
@@ -35,7 +43,8 @@
                 </div>
                 <button type="submit" class="btn btn-primary" t-att-disabled="!canSave">
                     <i t-if="state.saving" class="fa fa-circle-o-notch fa-spin me-2" aria-hidden="true"/>
-                    Save and connect
+                    <t t-if="isCurrent(tab)">Save</t>
+                    <t t-else="">Save and connect</t>
                 </button>
                 <t t-if="tab.connect">
                     <div class="o_erp_assistant_or text-muted">or</div>
