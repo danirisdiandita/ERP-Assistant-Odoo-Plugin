@@ -85,6 +85,7 @@ export class SettingsAction extends Component {
         this.dialog = useService("dialog");
         this.user = useService("user");
         this.action = useService("action");
+        this.menus = useService("menu");
         this.sections = SECTIONS;
         this.tabs = PROVIDER_TABS;
         this.audiences = AUDIENCES;
@@ -137,6 +138,23 @@ export class SettingsAction extends Component {
     isSectionDirty(section) {
         const changes = this.changes();
         return section.parts.some((part) => part in changes);
+    }
+
+    /** The app's own top menu, if the user can see one (Skills, say, lives inside Employees). */
+    appMenu(app) {
+        return this.menus.getApps().find((menu) => menu.xmlid?.split(".")[0] === app.module);
+    }
+
+    appUrl(menu) {
+        return `/web#menu_id=${menu.id}&action=${menu.actionID}`;
+    }
+
+    openApp(ev, menu) {
+        if (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.button === 1) {
+            return; // Let the browser open the link in a new tab or window.
+        }
+        ev.preventDefault();
+        this.menus.selectMenu(menu);
     }
 
     goBack() {

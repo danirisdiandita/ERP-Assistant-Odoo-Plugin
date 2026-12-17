@@ -128,6 +128,15 @@
                                         <div class="fw-semibold" t-esc="app.name"/>
                                         <div class="small text-muted" t-esc="modelCount(app)"/>
                                     </div>
+                                    <t t-set="menu" t-value="appMenu(app)"/>
+                                    <a t-if="menu"
+                                       class="btn btn-sm btn-link o_erp_assistant_open_app"
+                                       t-att-href="appUrl(menu)"
+                                       t-on-click="(ev) => this.openApp(ev, menu)"
+                                       t-attf-data-tooltip="Open {{ app.name }}"
+                                       t-attf-aria-label="Open {{ app.name }}">
+                                        Open app <i class="fa fa-arrow-right ms-1" aria-hidden="true"/>
+                                    </a>
                                     <div class="btn-group btn-group-sm" role="radiogroup" t-att-aria-label="app.name">
                                         <t t-foreach="levels" t-as="level" t-key="level.id">
                                             <input type="radio" class="btn-check" autocomplete="off"

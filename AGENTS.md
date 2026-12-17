@@ -219,7 +219,7 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
   internal users can be listed.
 - **App access** (`models/access.py`, `erp.assistant.access`): one place for what the
   assistant may touch. Admins set each installed app to `off`, `read` or `draft` on the
-  settings page; stored as JSON in the
+  settings page, where each row links to the app's own top menu, when it has one; stored as JSON in the
   `erp_assistant.app_access` system parameter. An app owns the models first defined by
   itself and the non-application modules it depends on (minus `INFRA_MODULES`).
   `SHARED_MODELS` (partners, products, currencies, ...) follow the highest enabled level.
