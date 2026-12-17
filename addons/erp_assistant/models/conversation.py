@@ -1,7 +1,7 @@
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
-from ..providers import DEFAULT_PROVIDER, ProviderError, get_provider
+from ..providers import ProviderError, get_provider, resolve_api_key
 
 MAX_STEPS = 10
 CHAT_ROLES = ("user", "assistant", "error")
@@ -48,6 +48,8 @@ class ErpAssistantConversation(models.Model):
         text = (text or "").strip()
         if not text:
             raise UserError(_("Type a message first."))
+        if not self.env["erp.assistant.connection"].get_status()["connected"]:
+            raise UserError(_("No AI provider is connected. Use the Connect AI button to connect one."))
         conversation = self.browse(conversation_id) if conversation_id else self.create({})
         conversation.ensure_one()
         # Always write, even with no values: it bumps write_date so the session
@@ -63,11 +65,13 @@ class ErpAssistantConversation(models.Model):
         # Settings are system parameters, which only admins may read: sudo to
         # fetch them. Keys never leave the server.
         params = self.env["ir.config_parameter"].sudo()
-        name = params.get_param("erp_assistant.provider") or DEFAULT_PROVIDER
+        name = params.get_param("erp_assistant.provider")
+        if not name:
+            raise ProviderError(_("No AI provider connected. Use the Connect AI button to connect one."))
         return get_provider(
             name,
             model=params.get_param("erp_assistant.model") or None,
-            api_key=params.get_param(f"erp_assistant.{name}_api_key") or None,
+            api_key=resolve_api_key(name, params.get_param(f"erp_assistant.{name}_api_key")),
         )
 
     def _run_agent(self):

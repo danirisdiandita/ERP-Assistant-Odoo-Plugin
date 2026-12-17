@@ -1,12 +1,10 @@
 import json
-import os
 
 from .base import ProviderError, ProviderTurn, ToolCall
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 TIMEOUT_SECONDS = 120
 
-ENV_KEYS = {"openai": "OPENAI_API_KEY", "openrouter": "OPENROUTER_API_KEY"}
 LABELS = {"openai": "OpenAI", "openrouter": "OpenRouter"}
 
 
@@ -51,7 +49,6 @@ class OpenAIProvider:
         if not model:
             raise ProviderError(f"Set the {self.label} model name in Settings > ERP Assistant.")
         self.model = model
-        api_key = api_key or os.environ.get(ENV_KEYS[name])
         if not api_key:
             raise ProviderError(f"No {self.label} API key. Set it in Settings > ERP Assistant.")
         kwargs = {"api_key": api_key, "timeout": TIMEOUT_SECONDS, "max_retries": 2}

@@ -5,6 +5,7 @@ import { _t } from "@web/core/l10n/translation";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
 import { standardActionServiceProps } from "@web/webclient/actions/action_service";
+import { ConnectAIDialog } from "./connect_ai_dialog";
 
 const MODEL = "erp.assistant.conversation";
 const MAX_COMPOSER_HEIGHT = 200;
@@ -16,12 +17,14 @@ export class ChatAction extends Component {
     setup() {
         this.orm = useService("orm");
         this.user = useService("user");
+        this.dialog = useService("dialog");
         this.state = useState({
             sessions: [],
             activeId: false,
             messages: [],
             draft: "",
             sending: false,
+            connection: null,
         });
         this.threadRef = useRef("thread");
         this.composerRef = useRef("composer");
@@ -31,7 +34,7 @@ export class ChatAction extends Component {
             { icon: "fa-cube", text: _t("Show products with their prices") },
         ];
 
-        onWillStart(() => this.loadSessions());
+        onWillStart(() => Promise.all([this.loadSessions(), this.loadConnection()]));
         // The composer is a different element in the empty and thread layouts,
         // so focus it after each render that can swap or re-enable it.
         useEffect(
@@ -44,7 +47,7 @@ export class ChatAction extends Component {
                     this.composerRef.el?.focus();
                 }
             },
-            () => [this.state.messages.length, this.state.sending, this.state.activeId]
+            () => [this.state.messages.length, this.state.sending, this.state.activeId, this.isLocked]
         );
         useEffect(
             () => this.resizeComposer(),
@@ -61,12 +64,32 @@ export class ChatAction extends Component {
             .join("");
     }
 
+    get isLocked() {
+        return !this.state.connection.connected;
+    }
+
     get canSend() {
-        return Boolean(this.state.draft.trim()) && !this.state.sending;
+        return Boolean(this.state.draft.trim()) && !this.state.sending && !this.isLocked;
+    }
+
+    get composerPlaceholder() {
+        return this.isLocked ? _t("Connect an AI provider to start chatting") : _t("Ask ERP Assistant");
     }
 
     async loadSessions() {
         this.state.sessions = await this.orm.call(MODEL, "get_chat_sessions", []);
+    }
+
+    async loadConnection() {
+        this.state.connection = await this.orm.call("erp.assistant.connection", "get_status", []);
+    }
+
+    openConnectDialog() {
+        this.dialog.add(ConnectAIDialog, {
+            onConnected: (connection) => {
+                this.state.connection = connection;
+            },
+        });
     }
 
     newChat() {
@@ -97,7 +120,7 @@ export class ChatAction extends Component {
 
     async send(text = this.state.draft) {
         text = text.trim();
-        if (!text || this.state.sending) {
+        if (!text || this.state.sending || this.isLocked) {
             return;
         }
         const previousMessages = this.state.messages;

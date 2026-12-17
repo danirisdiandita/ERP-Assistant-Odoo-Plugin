@@ -4,6 +4,8 @@ Each adapter takes the conversation in a provider-neutral form and returns
 a ``ProviderTurn``. Provider SDKs are imported lazily so the module installs
 even when only one SDK is present.
 """
+import os
+
 from .base import ProviderError, ProviderTurn, ToolCall
 
 PROVIDERS = [
@@ -12,7 +14,20 @@ PROVIDERS = [
     ("openai", "OpenAI"),
     ("openrouter", "OpenRouter"),
 ]
-DEFAULT_PROVIDER = "manual"
+# Providers that need an API key, and the server environment variable that
+# supplies one when no key is stored in Settings.
+API_KEY_ENV = {
+    "anthropic": "ANTHROPIC_API_KEY",
+    "openai": "OPENAI_API_KEY",
+    "openrouter": "OPENROUTER_API_KEY",
+}
+
+
+def resolve_api_key(name, stored_key):
+    """The stored key, else the provider's environment variable, else None."""
+    if name not in API_KEY_ENV:
+        return None
+    return stored_key or os.environ.get(API_KEY_ENV[name]) or None
 
 
 def _manual(model, api_key):

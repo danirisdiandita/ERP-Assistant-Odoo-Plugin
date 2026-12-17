@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="erp_assistant.ConnectAIDialog">
+        <Dialog title="title" size="'md'" footer="false" contentClass="'o_erp_assistant_connect_dialog'">
+            <ul class="nav nav-tabs mb-3" role="tablist">
+                <li t-foreach="tabs" t-as="item" t-key="item.id" class="nav-item" role="presentation">
+                    <button type="button" role="tab" class="nav-link"
+                            t-att-class="{ active: item.id === state.activeId }"
+                            t-att-aria-selected="item.id === state.activeId ? 'true' : 'false'"
+                            t-att-disabled="state.saving and item.id !== state.activeId"
+                            t-on-click="() => this.selectTab(item.id)"
+                            t-esc="item.label"/>
+                </li>
+            </ul>
+            <form t-key="tab.id" role="tabpanel" class="d-flex flex-column gap-3" t-on-submit.prevent="save">
+                <div>
+                    <label class="form-label fw-semibold" t-attf-for="o_erp_assistant_key_{{ tab.id }}">
+                        <t t-esc="tab.label"/> API key
+                    </label>
+                    <input t-ref="apiKey" type="password" autocomplete="off" class="form-control"
+                           t-attf-id="o_erp_assistant_key_{{ tab.id }}" t-model="form.apiKey"
+                           t-att-disabled="state.saving"/>
+                </div>
+                <div>
+                    <label class="form-label fw-semibold" t-attf-for="o_erp_assistant_model_{{ tab.id }}">
+                        Model <span t-if="!tab.modelRequired" class="fw-normal text-muted">(optional)</span>
+                    </label>
+                    <input type="text" autocomplete="off" class="form-control"
+                           t-attf-id="o_erp_assistant_model_{{ tab.id }}" t-model="form.model"
+                           t-att-placeholder="tab.modelPlaceholder" t-att-disabled="state.saving"/>
+                </div>
+                <div t-if="form.error" class="alert alert-danger mb-0" role="alert">
+                    <i class="fa fa-exclamation-triangle me-2" aria-hidden="true"/>
+                    <span t-esc="form.error"/>
+                </div>
+                <button type="submit" class="btn btn-primary" t-att-disabled="!canSave">
+                    <i t-if="state.saving" class="fa fa-circle-o-notch fa-spin me-2" aria-hidden="true"/>
+                    Save and connect
+                </button>
+                <t t-if="tab.connect">
+                    <div class="o_erp_assistant_or text-muted">or</div>
+                    <button type="button" class="btn btn-secondary" t-att-disabled="state.saving"
+                            t-on-click="connectLocal" t-esc="tab.connect.label"/>
+                </t>
+            </form>
+        </Dialog>
+    </t>
+</templates>

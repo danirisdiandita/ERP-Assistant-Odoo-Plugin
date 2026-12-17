@@ -1,5 +1,4 @@
 import json
-import os
 
 from .base import ProviderError, ProviderTurn, ToolCall
 
@@ -71,7 +70,6 @@ class AnthropicProvider:
             raise ProviderError("The 'anthropic' Python package is not installed on the Odoo server.") from e
         self._anthropic = anthropic
         self.model = model or DEFAULT_MODEL
-        api_key = api_key or os.environ.get("ANTHROPIC_API_KEY")
         if not api_key:
             raise ProviderError("No Anthropic API key. Set it in Settings > ERP Assistant.")
         self.client = anthropic.Anthropic(api_key=api_key, timeout=TIMEOUT_SECONDS, max_retries=2)
