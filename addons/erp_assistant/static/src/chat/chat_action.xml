@@ -111,9 +111,21 @@
     <t t-name="erp_assistant.ChatAction.Text">
         <t t-foreach="toSegments(content)" t-as="segment" t-key="segment_index">
             <span t-if="segment.type === 'text'" t-esc="segment.value"/>
-            <a t-elif="segment.href.startsWith('/')" t-att-href="segment.href" t-esc="segment.value"/>
-            <a t-else="" t-att-href="segment.href" target="_blank" rel="noopener noreferrer" t-esc="segment.value"/>
+            <t t-else="" t-call="erp_assistant.ChatAction.Link">
+                <t t-set="href" t-value="segment.href"/>
+                <t t-set="label" t-value="segment.value"/>
+            </t>
         </t>
+    </t>
+
+    <t t-name="erp_assistant.ChatAction.Link">
+        <span class="o_erp_assistant_link">
+            <a t-att-href="href" t-esc="label"/>
+            <a t-att-href="href" target="_blank" rel="noopener noreferrer" class="o_erp_assistant_link_new_tab"
+               data-tooltip="Open in a new tab" aria-label="Open in a new tab">
+                <i class="fa fa-external-link" aria-hidden="true"/>
+            </a>
+        </span>
     </t>
 
     <t t-name="erp_assistant.ChatAction.Action">
@@ -141,7 +153,12 @@
                 <i class="fa fa-check-circle me-2" aria-hidden="true"/>
                 <span t-if="action.operation === 'update'">Updated</span>
                 <span t-else="">Created</span>
-                <a class="ms-1" t-att-href="action.result.url" t-esc="action.result.display_name"/>
+                <span class="ms-1">
+                    <t t-call="erp_assistant.ChatAction.Link">
+                        <t t-set="href" t-value="action.result.url"/>
+                        <t t-set="label" t-value="action.result.display_name"/>
+                    </t>
+                </span>
             </div>
             <div t-elif="action.state === 'cancelled'" class="o_erp_assistant_action_outcome text-muted">
                 <i class="fa fa-ban me-2" aria-hidden="true"/>Cancelled
