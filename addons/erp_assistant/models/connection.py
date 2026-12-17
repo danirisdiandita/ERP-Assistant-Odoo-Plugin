@@ -75,14 +75,28 @@ class ErpAssistantConnection(models.AbstractModel):
         }
 
     @api.model
-    def save_api_key(self, provider, api_key, model=False, audience=None):
-        """Connect ``provider``. An empty ``api_key`` keeps the key already stored or set in the environment.
-
-        ``audience`` (``{"mode", "user_ids"}``, see ``AUDIENCE_MODES``) says who may chat
-        with it; omitted, it is left as it is.
-        """
+    def save_settings(self, values):
+        """Save the settings page in one transaction. ``values`` holds only the parts
+        that changed: ``connection`` ``{provider, api_key, model}`` (see ``save_api_key``),
+        ``audience`` ``{mode, user_ids}`` (see ``AUDIENCE_MODES``) and ``app_access``
+        ``{module: level}`` (see ``erp.assistant.access.save_app_access``)."""
         self._check_admin()
-        audience = self._clean_audience(audience) if audience is not None else None
+        if not isinstance(values, dict):
+            raise UserError(_("Nothing to save."))
+        audience = self._clean_audience(values["audience"]) if "audience" in values else None
+        if "connection" in values:
+            connection = values["connection"] if isinstance(values["connection"], dict) else {}
+            self.save_api_key(connection.get("provider"), connection.get("api_key"), connection.get("model"))
+        if audience is not None:
+            self.env["ir.config_parameter"].sudo().set_param(AUDIENCE_PARAM, json.dumps(audience))
+        if "app_access" in values:
+            self.env["erp.assistant.access"].save_app_access(values["app_access"])
+        return self.get_status()
+
+    @api.model
+    def save_api_key(self, provider, api_key, model=False):
+        """Connect ``provider``. An empty ``api_key`` keeps the key already stored or set in the environment."""
+        self._check_admin()
         if provider not in MODEL_REQUIRED:
             raise UserError(_("Unknown AI provider: %s", provider))
         api_key = (api_key or "").strip()
@@ -97,8 +111,6 @@ class ErpAssistantConnection(models.AbstractModel):
             params.set_param(f"erp_assistant.{provider}_api_key", api_key)
         # An empty model is removed, so the Claude adapter uses its default model.
         params.set_param("erp_assistant.model", model or False)
-        if audience is not None:
-            params.set_param(AUDIENCE_PARAM, json.dumps(audience))
         return self.get_status()
 
     def _clean_audience(self, audience):

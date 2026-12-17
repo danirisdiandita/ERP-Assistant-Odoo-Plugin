@@ -1,6 +1,6 @@
 {
     "name": "ERP Assistant",
-    "version": "17.0.1.8.1",
+    "version": "17.0.1.9.0",
     "summary": "AI chat assistant that works inside Odoo",
     "description": """
 Chat with an AI assistant that acts in Odoo through tools.
@@ -17,11 +17,15 @@ connection and the tool registry.
         "security/erp_assistant_security.xml",
         "security/ir.model.access.csv",
         "views/conversation_views.xml",
+        "views/settings_action.xml",
         "views/res_config_settings_views.xml",
         "views/menus.xml",
     ],
     "assets": {
-        "web.assets_backend": ["erp_assistant/static/src/chat/**/*"],
+        "web.assets_backend": [
+            "erp_assistant/static/src/chat/**/*",
+            "erp_assistant/static/src/settings/**/*",
+        ],
         "web.qunit_suite_tests": ["erp_assistant/static/tests/**/*"],
     },
     "installable": True,

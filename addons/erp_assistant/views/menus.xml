@@ -7,5 +7,5 @@
     <menuitem id="erp_assistant_menu_config" name="Configuration"
               parent="erp_assistant_menu_root" sequence="90" groups="base.group_system"/>
     <menuitem id="erp_assistant_menu_settings" name="Settings"
-              parent="erp_assistant_menu_config" action="action_erp_assistant_settings" sequence="10"/>
+              parent="erp_assistant_menu_config" action="settings_page_action" sequence="10"/>
 </odoo>
