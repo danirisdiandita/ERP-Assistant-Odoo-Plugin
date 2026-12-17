@@ -24,6 +24,10 @@
                             <i class="fa fa-trash-o" aria-hidden="true"/>
                         </button>
                     </div>
+                    <div t-if="state.hasMoreSessions" t-ref="sessionsEnd" class="o_erp_assistant_sessions_more"
+                         aria-label="Loading more chats">
+                        <i class="fa fa-circle-o-notch fa-spin" aria-hidden="true"/>
+                    </div>
                 </nav>
                 <Dropdown position="'top-start'" class="'o_erp_assistant_user_menu'"
                           togglerClass="'o_erp_assistant_row o_erp_assistant_user'"

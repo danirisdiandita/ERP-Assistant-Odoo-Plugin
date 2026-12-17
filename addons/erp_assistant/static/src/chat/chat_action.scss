@@ -65,6 +65,12 @@
         overflow-y: auto;
     }
 
+    .o_erp_assistant_sessions_more {
+        padding: 0.75rem 0;
+        text-align: center;
+        color: $o-gray-500;
+    }
+
     .o_erp_assistant_session {
         &.active {
             background-color: $o-gray-300;

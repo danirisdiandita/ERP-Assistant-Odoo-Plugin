@@ -54,6 +54,9 @@ export class ChatAction extends Component {
         this.notification = useService("notification");
         this.state = useState({
             sessions: [],
+            // More chats exist below the loaded ones; the sidebar loads them as it scrolls.
+            hasMoreSessions: false,
+            loadingSessions: false,
             activeId: false,
             messages: [],
             draft: "",
@@ -65,6 +68,7 @@ export class ChatAction extends Component {
             connection: null,
         });
         this.threadRef = useRef("thread");
+        this.sessionsEndRef = useRef("sessionsEnd");
         this.composerRef = useRef("composer");
         this.suggestions = [
             { icon: "fa-file-text-o", text: _t("Create an invoice for Azure Interior: 5 desks at 150") },
@@ -72,7 +76,23 @@ export class ChatAction extends Component {
             { icon: "fa-cube", text: _t("Show products with their prices") },
         ];
 
-        onWillStart(() => Promise.all([this.loadSessions(), this.loadConnection()]));
+        onWillStart(() => Promise.all([this.loadMoreSessions(), this.loadConnection()]));
+        useEffect(
+            (end) => {
+                if (!end) {
+                    return;
+                }
+                const observer = new IntersectionObserver((entries) => {
+                    if (entries.some((entry) => entry.isIntersecting)) {
+                        this.loadMoreSessions();
+                    }
+                }, { root: end.parentElement, rootMargin: "200px" });
+                observer.observe(end);
+                return () => observer.disconnect();
+            },
+            // A new observer after each page also catches a list still too short to scroll.
+            () => [this.sessionsEndRef.el, this.state.sessions.length]
+        );
         // The composer is a different element in the empty and thread layouts,
         // so focus it after each render that can swap or re-enable it.
         useEffect(
@@ -126,8 +146,23 @@ export class ChatAction extends Component {
         return this.isLocked ? _t("Ask your administrator for access to start chatting") : _t("Ask ERP Assistant");
     }
 
-    async loadSessions() {
-        this.state.sessions = await this.orm.call(MODEL, "get_chat_sessions", []);
+    async loadMoreSessions() {
+        if (this.state.loadingSessions) {
+            return;
+        }
+        this.state.loadingSessions = true;
+        try {
+            const known = new Set(this.state.sessions.map((session) => session.id));
+            const page = await this.orm.call(MODEL, "get_chat_sessions", [this.state.sessions.length]);
+            this.state.sessions = [...this.state.sessions, ...page.sessions.filter((session) => !known.has(session.id))];
+            this.state.hasMoreSessions = page.has_more;
+        } finally {
+            this.state.loadingSessions = false;
+        }
+    }
+
+    removeSession(id) {
+        this.state.sessions = this.state.sessions.filter((session) => session.id !== id);
     }
 
     async loadConnection() {
@@ -184,7 +219,7 @@ export class ChatAction extends Component {
                 if (session.id === this.state.activeId) {
                     this.newChat();
                 }
-                await this.loadSessions();
+                this.removeSession(session.id);
             },
             cancel: () => {},
         });
@@ -196,6 +231,7 @@ export class ChatAction extends Component {
             return;
         }
         const previousMessages = this.state.messages;
+        const previousActiveId = this.state.activeId;
         this.state.sending = true;
         this.state.live = { text: "", tool: "" };
         this.state.draft = "";
@@ -227,12 +263,15 @@ export class ChatAction extends Component {
             this.state.messages = previousMessages;
             this.state.draft = text;
             this.notification.add(failure, { type: "danger" });
-            await this.loadSessions();
+            if (!previousActiveId && this.state.activeId) {
+                this.removeSession(this.state.activeId);
+            }
+            this.state.activeId = previousActiveId;
             return;
         }
         this.state.activeId = result.session.id;
         this.state.messages = result.messages;
-        await this.loadSessions();
+        this.state.sessions = [result.session, ...this.state.sessions.filter((s) => s.id !== result.session.id)];
     }
 
     streamForm(text) {

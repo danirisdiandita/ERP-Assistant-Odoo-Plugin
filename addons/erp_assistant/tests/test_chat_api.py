@@ -45,9 +45,21 @@ class TestChatApi(TransactionCase):
         )
         self.env.invalidate_all()
         self.assertEqual(
-            self.Conversation.get_chat_sessions(),
+            self.Conversation.get_chat_sessions()["sessions"],
             [{"id": newer.id, "name": "Newer"}, {"id": older.id, "name": "Older"}],
         )
+
+    def test_sessions_load_in_pages_until_the_last(self):
+        created = self.Conversation.create([{"name": f"Chat {i}"} for i in range(5)])
+        seen, offset, pages = [], 0, 0
+        while True:
+            page = self.Conversation.get_chat_sessions(offset, 2)
+            seen += [s["id"] for s in page["sessions"]]
+            offset, pages = len(seen), pages + 1
+            if not page["has_more"]:
+                break
+        self.assertEqual(sorted(seen), sorted(created.ids), "every chat once, none twice")
+        self.assertEqual(pages, 3)
 
     def test_messages_omit_tool_rows_and_empty_assistant_turns(self):
         with fake_provider(self.env, [tool_turn("get_context", {}), text_turn("Done.")]):

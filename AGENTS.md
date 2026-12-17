@@ -148,7 +148,7 @@ Record URLs change from `/web#id=..&model=..` to `/odoo/...` in 17.2+/18.
 ```
 Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
    │  orm calls on erp.assistant.conversation:
-   │  get_chat_sessions() · get_chat_messages() · unlink
+   │  get_chat_sessions(offset) → {sessions, has_more}, 30 a page · get_chat_messages() · unlink
    │  erp.assistant.action.decide_action(action_id, approved)
    │  POST /erp_assistant/chat/stream (text, conversation_id) ─► NDJSON events
    └─► _chat_events() expires a pending proposal, appends the user message, then
@@ -161,7 +161,9 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
 ```
 
 - **Chat UI**: ChatGPT-style client action (sidebar of sessions, empty state,
-  thread). Sessions are `erp.assistant.conversation` records; the UI only sees
+  thread). The sidebar loads the next page of sessions when its end scrolls into
+  view, and moves or removes sessions locally after a send or delete, so offsets
+  stay aligned with the server's order. Sessions are `erp.assistant.conversation` records; the UI only sees
   `{id, name}` sessions and `{id, role, content}` messages (user, assistant text,
   error), plus `{id, role: "action", action}` approval cards. Tool rows and empty
   tool-call turns stay server-side.
