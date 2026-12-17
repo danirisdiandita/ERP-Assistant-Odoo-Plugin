@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="conversation_view_tree" model="ir.ui.view">
+        <field name="name">erp.assistant.conversation.tree</field>
+        <field name="model">erp.assistant.conversation</field>
+        <field name="arch" type="xml">
+            <tree>
+                <field name="name"/>
+                <field name="write_date" string="Last activity"/>
+            </tree>
+        </field>
+    </record>
+
+    <record id="conversation_view_form" model="ir.ui.view">
+        <field name="name">erp.assistant.conversation.form</field>
+        <field name="model">erp.assistant.conversation</field>
+        <field name="arch" type="xml">
+            <form>
+                <sheet>
+                    <div class="oe_title">
+                        <h2><field name="name"/></h2>
+                    </div>
+                    <field name="transcript_html" readonly="1" nolabel="1"/>
+                    <field name="prompt" nolabel="1"
+                           placeholder="Ask ERP Assistant, e.g. Create an invoice for Azure Interior: 5 desks at 150"/>
+                    <button name="action_send" type="object" string="Send" class="btn-primary mt-2"/>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="conversation_action" model="ir.actions.act_window">
+        <field name="name">Chats</field>
+        <field name="res_model">erp.assistant.conversation</field>
+        <field name="view_mode">tree,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Start a chat with ERP Assistant</p>
+            <p>Ask it to do things in Odoo, like creating a draft invoice.</p>
+        </field>
+    </record>
+</odoo>

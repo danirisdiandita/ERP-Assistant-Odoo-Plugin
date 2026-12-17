@@ -12,7 +12,11 @@ services:
     restart: unless-stopped
 
   odoo:
-    image: odoo:17
+    build: .
+    image: odoo17-dev-odoo
+    env_file:
+      - path: .env
+        required: false
     depends_on:
       - db
     ports:

@@ -1,0 +1,126 @@
+import json
+import os
+
+from .base import ProviderError, ProviderTurn, ToolCall
+
+DEFAULT_MODEL = "claude-opus-5-5"
+MAX_TOKENS = 16000
+TIMEOUT_SECONDS = 120
+
+# Models that take output_config.effort and the server-side refusal fallback.
+CURRENT_MODELS = {
+    "claude-opus-5-5",
+    "claude-opus-5",
+    "claude-sonnet-5-5",
+    "claude-fable-5-2",
+    "claude-fable-5-1",
+}
+
+
+def to_anthropic_messages(history):
+    """Convert the neutral history into Messages API ``messages``."""
+    messages = []
+    for item in history:
+        role = item["role"]
+        if role == "user":
+            messages.append({"role": "user", "content": item["content"]})
+        elif role == "assistant":
+            if item.get("provider") == "anthropic" and item.get("raw"):
+                content = item["raw"]
+            else:
+                content = []
+                if item.get("content"):
+                    content.append({"type": "text", "text": item["content"]})
+                for call in item.get("tool_calls") or []:
+                    content.append({
+                        "type": "tool_use",
+                        "id": call["id"],
+                        "name": call["name"],
+                        "input": call["arguments"] if isinstance(call["arguments"], dict) else {},
+                    })
+            if content:
+                messages.append({"role": "assistant", "content": content})
+        elif role == "tool":
+            block = {
+                "type": "tool_result",
+                "tool_use_id": item["tool_call_id"],
+                "content": item["content"],
+                "is_error": bool(item.get("is_error")),
+            }
+            last = messages[-1] if messages else None
+            # All results for one assistant turn go back in a single user message.
+            if (
+                last
+                and last["role"] == "user"
+                and isinstance(last["content"], list)
+                and all(b.get("type") == "tool_result" for b in last["content"])
+            ):
+                last["content"].append(block)
+            else:
+                messages.append({"role": "user", "content": [block]})
+    return messages
+
+
+class AnthropicProvider:
+    name = "anthropic"
+
+    def __init__(self, model=None, api_key=None):
+        try:
+            import anthropic
+        except ImportError as e:
+            raise ProviderError("The 'anthropic' Python package is not installed on the Odoo server.") from e
+        self._anthropic = anthropic
+        self.model = model or DEFAULT_MODEL
+        api_key = api_key or os.environ.get("ANTHROPIC_API_KEY")
+        if not api_key:
+            raise ProviderError("No Anthropic API key. Set it in Settings > ERP Assistant.")
+        self.client = anthropic.Anthropic(api_key=api_key, timeout=TIMEOUT_SECONDS, max_retries=2)
+
+    def chat(self, system, history, tools):
+        anthropic = self._anthropic
+        kwargs = {
+            "model": self.model,
+            "max_tokens": MAX_TOKENS,
+            "system": system,
+            "messages": to_anthropic_messages(history),
+            "tools": [
+                {"name": t["name"], "description": t["description"], "input_schema": t["parameters"]}
+                for t in tools
+            ],
+            # Caches the system prompt, tools and history between turns.
+            "cache_control": {"type": "ephemeral"},
+        }
+        try:
+            if self.model in CURRENT_MODELS:
+                response = self.client.beta.messages.create(
+                    **kwargs,
+                    output_config={"effort": "medium"},
+                    # If a safety classifier declines, the API retries on a
+                    # suitable fallback model within the same call.
+                    betas=["server-side-fallback-2026-07-01"],
+                    fallbacks="default",
+                )
+            else:
+                response = self.client.messages.create(**kwargs)
+        except anthropic.AuthenticationError as e:
+            raise ProviderError("Anthropic rejected the API key.") from e
+        except anthropic.PermissionDeniedError as e:
+            raise ProviderError("The Anthropic API key is not allowed to use this model.") from e
+        except anthropic.NotFoundError as e:
+            raise ProviderError(f"Anthropic does not know the model {self.model!r}.") from e
+        except anthropic.RateLimitError as e:
+            raise ProviderError("Anthropic rate limit reached. Try again in a minute.") from e
+        except anthropic.BadRequestError as e:
+            raise ProviderError(f"Anthropic rejected the request: {e.message}") from e
+        except anthropic.APIStatusError as e:
+            raise ProviderError(f"Anthropic API error ({e.status_code}): {e.message}") from e
+        except anthropic.APIConnectionError as e:
+            raise ProviderError("Could not reach the Anthropic API.") from e
+
+        text = "\n".join(b.text for b in response.content if b.type == "text").strip()
+        calls = [ToolCall(b.id, b.name, b.input) for b in response.content if b.type == "tool_use"]
+        stop = {"tool_use": "tool_use", "max_tokens": "max_tokens", "refusal": "refusal"}.get(
+            response.stop_reason, "end"
+        )
+        raw = json.loads(response.to_json())["content"]
+        return ProviderTurn(text=text, tool_calls=calls, stop=stop, raw=raw, model=response.model)

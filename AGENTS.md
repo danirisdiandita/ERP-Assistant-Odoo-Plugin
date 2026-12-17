@@ -1,0 +1,188 @@
+# AGENTS.md
+
+Guide for anyone, human or AI agent, working on this repository: Odoo modules
+for **ERP Assistant**, an AI chat assistant that acts inside Odoo.
+
+## Project at a glance
+
+| | |
+|---|---|
+| Odoo baseline | **17.0** (Community). Later versions are ported forward on their own branches. |
+| Branch | `17.0` = code for Odoo 17. Never mix version-specific code into one branch. |
+| Modules | `addons/erp_assistant` (core) · `addons/erp_assistant_account` (invoicing skill) |
+| Runtime | Docker: `odoo` (image built from `Dockerfile`) + `db` (postgres:16) |
+| URL | http://localhost:8069 · database `dev` · login `admin` / `admin` |
+
+```
+.
+├── AGENTS.md / CLAUDE.md      # this guide (CLAUDE.md imports it)
+├── Dockerfile                 # odoo:17 + requirements.txt
+├── requirements.txt           # Python deps the modules need (anthropic, openai)
+├── docker-compose.yml
+├── .env.example               # copy to .env for API keys (git-ignored)
+├── config/odoo.conf
+└── addons/
+    ├── erp_assistant/         # chat UI, provider adapters, tool registry
+    │   ├── models/            # agent.py (tools), conversation.py (loop), message.py, settings
+    │   ├── providers/         # anthropic_provider.py, openai_provider.py (+ OpenRouter)
+    │   ├── security/  views/  tests/
+    └── erp_assistant_account/ # tools: search_partners, create_partner, search_products, create_invoice
+```
+
+## Commands
+
+```bash
+docker compose up -d                       # start (Python reloads automatically: --dev=all)
+docker compose logs -f odoo                # logs
+docker compose build odoo                  # after changing requirements.txt
+
+# Upgrade after changing fields, XML, security or manifest
+docker compose exec odoo odoo -d dev -u erp_assistant,erp_assistant_account --stop-after-init --no-http
+docker compose restart odoo
+
+# Run tests (always before committing)
+docker compose run --rm odoo odoo -d dev -u erp_assistant,erp_assistant_account \
+  --test-enable --test-tags /erp_assistant,/erp_assistant_account --stop-after-init
+
+docker compose exec odoo odoo shell -d dev --no-http    # Python shell with `env`
+```
+
+A change is done when the module upgrades without `WARNING`/`ERROR` lines that
+mention it, and all tests pass.
+
+---
+
+## Odoo module best practices
+
+### 1. Manifest and naming
+- Technical names: `snake_case`, prefixed by product (`erp_assistant_*`). Model `_name`
+  uses dots (`erp.assistant.conversation`); the table and XML IDs follow from it.
+- `version` is always `<odoo>.<major>.<minor>.<patch>`: `17.0.1.0.0`. Bump it when
+  data, fields or security change, so `-u` is meaningful and migrations can key off it.
+- Always set `license` (LGPL-3 here), `author`, `category`, `summary`.
+- Keep `depends` minimal. A *bridge* module that only connects two modules
+  (like `erp_assistant_account`) uses `"auto_install": True`.
+- List data files in load order: security groups, then `ir.model.access.csv`,
+  then views, then menus last (menus reference actions).
+- Python packages go in `requirements.txt` (Docker). Import optional SDKs lazily
+  inside functions so the module still installs without them.
+
+### 2. File layout and XML IDs
+- One model per file in `models/`, named after the model (`conversation.py`).
+- Views in `views/<model>_views.xml`. Menus in `views/menus.xml`.
+- XML IDs: `<model>_view_tree`, `<model>_view_form`, `<model>_view_search`,
+  `<model>_action`, `<module>_menu_<name>`, `access_<model>_<group>`, `rule_<model>_<scope>`.
+
+### 3. ORM
+- **Inherit, never edit core.** Use `_inherit` for models and `inherit_id` + XPath
+  for views. Target stable anchors (`//field[@name='partner_id']`), not positions.
+- Write batch-safe code: loop `for rec in self`; call `ensure_one()` only where a
+  single record is required (button actions).
+- Create in batch: `create([vals1, vals2])`. Use `Command.create/link/set` for x2many,
+  not the old `(0, 0, vals)` tuples.
+- Computed fields: declare every dependency in `@api.depends`. Use `store=True`
+  only when you need to search, group or sort by the field.
+- Raise `UserError` for user-facing problems, `ValidationError` in `@api.constrains`.
+  Never raise bare `Exception`. Wrap UI strings in `_()` for translation.
+- Use `fields.Date.context_today(self)`, not `date.today()` (user timezone).
+- No raw SQL unless measured necessary; if used, `flush_model()` first and
+  parameterize. Never format values into SQL strings.
+- Avoid N+1: read related fields on the recordset (`records.mapped('partner_id')`),
+  use `search_read`/`_read_group` for reports.
+- `sudo()` is a security decision. Use it only for a narrow, documented reason
+  (comment why), never to "make an error go away".
+
+### 4. Views (Odoo 17 syntax)
+- Conditions are Python expressions on the attribute: `invisible="state != 'draft'"`,
+  `readonly="state == 'done'"`, `required="..."`. `attrs` and `states` no longer exist.
+- Odoo 17 list views use `<tree>`; Odoo 18+ uses `<list>` (porting rename).
+- Settings pages use `<app>` / `<block>` / `<setting>` inside `res.config.settings`.
+- Statusbar workflows: buttons in `<header>`, `widget="statusbar"` on `state`.
+- Every action that lists records gets a helpful empty-state `help`.
+
+### 5. Security
+- Every new model needs a line in `ir.model.access.csv`, otherwise nobody can use it.
+- Record rules (`ir.rule`) for per-user or per-company data. Test them with a
+  second user (`new_test_user`) and `assertRaises(AccessError)`.
+- Secrets (API keys) live in `ir.config_parameter` (system-only) or env vars.
+  Never log them, never return them to the browser or to the AI model.
+- Multi-company: models with company data get `company_id`; respect
+  `self.env.company` / `self.env.companies`.
+
+### 6. Tests
+- Every feature ships with tests in `tests/`, imported in `tests/__init__.py`.
+- Tag with `@tagged("post_install", "-at_install")`.
+- `TransactionCase` for logic; `HttpCase` for UI tours/controllers.
+- Accounting tests inherit `AccountTestInvoicingCommon` (sets up a chart of
+  accounts, `partner_a`, `product_a`, ...).
+- **Never call a real AI API in tests.** Use `FakeProvider` / `fake_provider()`
+  from `erp_assistant.tests.common`.
+
+### 7. Style and tooling
+- PEP 8, 4 spaces, max ~110 chars. Imports: stdlib, third-party, `odoo`, `odoo.addons`.
+- Recommended: `pre-commit` with `ruff` and `pylint-odoo` (OCA rules).
+- Small commits with clear messages. Don't commit `.env`, filestore or dumps.
+
+### 8. Porting to Odoo 18 / 19 (later)
+Branch `18.0` off `17.0`, run OCA's `odoo-module-migrator`, then fix what tests
+reveal. Known renames: `<tree>`→`<list>`, `kanban-box`→`card`,
+`<div class="oe_chatter">`→`<chatter/>`, `group_operator`→`aggregator`,
+`user_has_groups()`→`env.user.has_group()`, `check_access_rights()`+`check_access_rule()`→`check_access()`;
+in 19 `_sql_constraints`→`models.Constraint`, `odoo.osv.expression`→`odoo.fields.Domain`.
+Record URLs change from `/web#id=..&model=..` to `/odoo/...` in 17.2+/18.
+
+---
+
+## ERP Assistant architecture
+
+```
+User types in chat ─► erp.assistant.conversation.action_send()
+   └─► _run_agent(): loop (max 10 steps)
+         provider.chat(system, history, tools) ─► ProviderTurn(text, tool_calls, stop, raw)
+         for each tool call ─► erp.assistant.agent._run_tool(name, args)
+                                 (validates args, runs in a savepoint as the CURRENT USER)
+         stop when the model answers without tool calls
+```
+
+- **Providers** (`erp_assistant/providers/`): each adapter converts the
+  provider-neutral history (documented in `providers/base.py`) to its own API format.
+  - `anthropic` → Anthropic Python SDK, default model `claude-opus-5-5`, effort
+    `medium`, prompt caching, server-side refusal fallback.
+  - `openai` / `openrouter` → OpenAI Python SDK (OpenRouter via its OpenAI-compatible
+    `base_url`). Model name is required in Settings.
+  - Claude: assistant turns are stored in `raw` and replayed **unchanged**
+    (thinking blocks must come back exactly as received). History is append-only:
+    never edit or delete earlier messages of a conversation.
+- **Settings**: Settings → ERP Assistant (provider, model, API key). Empty key →
+  `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `OPENROUTER_API_KEY` from `.env`.
+- **System prompt** (`models/agent.py`) must stay static: no dates or IDs in it,
+  or prompt caching breaks. Dynamic facts come from the `get_context` tool.
+
+### Adding a tool (checklist)
+1. Put it in the skill module for its domain (`erp_assistant_<app>`, depending on
+   `erp_assistant` + that app), not in the core.
+2. Inherit `erp.assistant.agent`, extend `_get_tools()` with `super()` and add a spec:
+   `name`, `description` (what it does *and when to use it*), `parameters`
+   (JSON schema with `required` and `"additionalProperties": False`), `method`.
+3. Implement `_tool_<name>(self, **args)` with `@api.model`. Return JSON-serializable
+   data (ids, names, amounts, a `url` for created records). Raise `UserError` with an
+   actionable message on bad input; the model sees it and can recover.
+4. Tests: call `agent._run_tool(...)` directly, plus one chat flow with `fake_provider`.
+
+### Safety rules for tools
+- **No `sudo()` in tools.** Tools act with the logged-in user's rights; that is
+  what makes the assistant safe to give to every employee.
+- **Irreversible or external actions stay with the human.** Create drafts; don't
+  post/confirm/send/pay/delete. If such a tool is ever added, it must require an
+  explicit confirmation step in the UI, not just the model's decision.
+- Cap search results (`limit`) and keep outputs small; the model pays per token.
+- Never put secrets or other users' private data in tool results.
+
+### Roadmap
+- [x] MVP: chat, Claude/OpenAI/OpenRouter, draft customer invoices
+- [ ] Chat in a systray/side panel (OWL component) instead of a form view
+- [ ] Streaming replies; run long agent loops in a background job
+- [ ] Local providers: Claude Code and OpenAI Codex running on the user's machine
+- [ ] More skills: `erp_assistant_sale` (quotations), `erp_assistant_stock`, `erp_assistant_purchase`
+- [ ] Confirmation UI for actions that post/send/pay
+- [ ] Usage and cost tracking per user/company

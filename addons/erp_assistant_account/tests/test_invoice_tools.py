@@ -1,0 +1,66 @@
+import json
+
+from odoo.tests import tagged
+
+from odoo.addons.account.tests.common import AccountTestInvoicingCommon
+from odoo.addons.erp_assistant.tests.common import fake_provider, text_turn, tool_turn
+
+
+@tagged("post_install", "-at_install")
+class TestInvoiceTools(AccountTestInvoicingCommon):
+    @classmethod
+    def setUpClass(cls, chart_template_ref=None):
+        super().setUpClass(chart_template_ref=chart_template_ref)
+        cls.agent = cls.env["erp.assistant.agent"]
+
+    def run_tool(self, name, **arguments):
+        result, is_error = self.agent._run_tool(name, arguments)
+        self.assertFalse(is_error, result)
+        return json.loads(result)
+
+    def test_search_partners_and_products(self):
+        partners = self.run_tool("search_partners", query=self.partner_a.name)
+        self.assertIn(self.partner_a.id, [p["id"] for p in partners])
+        products = self.run_tool("search_products", query=self.product_a.name, limit=500)
+        self.assertIn(self.product_a.id, [p["id"] for p in products])
+
+    def test_create_invoice_is_draft_with_product_price(self):
+        result = self.run_tool(
+            "create_invoice",
+            partner_id=self.partner_a.id,
+            lines=[
+                {"product_id": self.product_a.id, "quantity": 2},
+                {"description": "Installation", "price_unit": 50},
+            ],
+        )
+        move = self.env["account.move"].browse(result["id"])
+        self.assertEqual(move.state, "draft")
+        self.assertEqual(move.move_type, "out_invoice")
+        self.assertEqual(move.partner_id, self.partner_a)
+        self.assertEqual(len(move.invoice_line_ids), 2)
+        self.assertEqual(move.invoice_line_ids[0].price_unit, self.product_a.lst_price)
+        self.assertEqual(move.invoice_line_ids[1].price_unit, 50)
+
+    def test_create_invoice_errors_leave_nothing_behind(self):
+        count = self.env["account.move"].search_count([])
+        for lines in ([], [{"description": "No price"}], [{"product_id": 999999}]):
+            result, is_error = self.agent._run_tool(
+                "create_invoice", {"partner_id": self.partner_a.id, "lines": lines}
+            )
+            self.assertTrue(is_error, lines)
+        result, is_error = self.agent._run_tool("create_invoice", {"partner_id": 999999, "lines": [{}]})
+        self.assertTrue(is_error)
+        self.assertEqual(self.env["account.move"].search_count([]), count)
+
+    def test_chat_creates_invoice(self):
+        conversation = self.env["erp.assistant.conversation"].create({"prompt": "Invoice partner_a for 3 of product_a"})
+        turns = [
+            tool_turn("create_invoice", {"partner_id": self.partner_a.id, "lines": [{"product_id": self.product_a.id, "quantity": 3}]}),
+            text_turn("Draft invoice created."),
+        ]
+        with fake_provider(self.env, turns):
+            conversation.action_send()
+        tool_msg = conversation.message_ids.filtered(lambda m: m.role == "tool")
+        self.assertFalse(tool_msg.is_error, tool_msg.content)
+        move = self.env["account.move"].browse(json.loads(tool_msg.content)["id"])
+        self.assertEqual(move.invoice_line_ids.quantity, 3)
