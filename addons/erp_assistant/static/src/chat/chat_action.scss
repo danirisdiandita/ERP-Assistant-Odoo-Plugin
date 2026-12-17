@@ -136,6 +136,20 @@
         min-height: 0;
     }
 
+    .o_erp_assistant_intro {
+        text-align: center;
+
+        .o_erp_assistant_heading {
+            margin-bottom: 0.4rem;
+        }
+    }
+
+    .o_erp_assistant_tagline {
+        margin: 0;
+        font-size: 1.05rem;
+        color: $text-muted;
+    }
+
     .o_erp_assistant_empty {
         display: flex;
         flex-direction: column;
