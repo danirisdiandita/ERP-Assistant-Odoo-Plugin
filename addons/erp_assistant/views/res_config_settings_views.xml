@@ -8,13 +8,13 @@
             <xpath expr="//form" position="inside">
                 <app data-string="ERP Assistant" string="ERP Assistant" name="erp_assistant">
                     <block title="AI Provider" name="erp_assistant_provider_block">
-                        <setting string="Provider" help="The AI service that answers chat messages.">
+                        <setting string="Provider" help="The AI service that answers chat messages. Mockup replies (the default) answer with fixed sample text, need no API key and change nothing in Odoo.">
                             <field name="erp_assistant_provider"/>
                         </setting>
-                        <setting string="Model" help="Leave empty with Claude to use claude-opus-5-5. Required for OpenAI and OpenRouter.">
+                        <setting string="Model" invisible="erp_assistant_provider == 'manual'" help="Leave empty with Claude to use claude-opus-5-5. Required for OpenAI and OpenRouter.">
                             <field name="erp_assistant_model" placeholder="claude-opus-5-5"/>
                         </setting>
-                        <setting string="API Key" help="If empty, the server's ANTHROPIC_API_KEY, OPENAI_API_KEY or OPENROUTER_API_KEY environment variable is used.">
+                        <setting string="API Key" invisible="erp_assistant_provider == 'manual'" help="If empty, the server's ANTHROPIC_API_KEY, OPENAI_API_KEY or OPENROUTER_API_KEY environment variable is used.">
                             <field name="erp_assistant_anthropic_api_key" password="True"
                                    invisible="erp_assistant_provider != 'anthropic'"/>
                             <field name="erp_assistant_openai_api_key" password="True"

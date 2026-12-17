@@ -23,8 +23,9 @@ for **ERP Assistant**, an AI chat assistant that acts inside Odoo.
 ├── config/odoo.conf
 └── addons/
     ├── erp_assistant/         # chat UI, provider adapters, tool registry
-    │   ├── models/            # agent.py (tools), conversation.py (loop), message.py, settings
-    │   ├── providers/         # anthropic_provider.py, openai_provider.py (+ OpenRouter)
+    │   ├── models/            # agent.py (tools), conversation.py (chat API + loop), message.py, settings
+    │   ├── providers/         # manual (mockups), anthropic, openai (+ OpenRouter)
+    │   ├── static/src/chat/   # OWL client action: the chat screen
     │   ├── security/  views/  tests/
     └── erp_assistant_account/ # tools: search_partners, create_partner, search_products, create_invoice
 ```
@@ -140,16 +141,26 @@ Record URLs change from `/web#id=..&model=..` to `/odoo/...` in 17.2+/18.
 ## ERP Assistant architecture
 
 ```
-User types in chat ─► erp.assistant.conversation.action_send()
-   └─► _run_agent(): loop (max 10 steps)
+Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
+   │  orm calls on erp.assistant.conversation:
+   │  get_chat_sessions() · get_chat_messages() · send_chat_message(id|false, text) · unlink
+   └─► send_chat_message appends the user message, then
+       _run_agent(): loop (max 10 steps)
          provider.chat(system, history, tools) ─► ProviderTurn(text, tool_calls, stop, raw)
          for each tool call ─► erp.assistant.agent._run_tool(name, args)
                                  (validates args, runs in a savepoint as the CURRENT USER)
          stop when the model answers without tool calls
 ```
 
-- **Providers** (`erp_assistant/providers/`): each adapter converts the
-  provider-neutral history (documented in `providers/base.py`) to its own API format.
+- **Chat UI**: ChatGPT-style client action (sidebar of sessions, empty state,
+  thread). Sessions are `erp.assistant.conversation` records; the UI only sees
+  `{id, name}` sessions and `{id, role, content}` messages (user, assistant text,
+  error). Tool rows and empty tool-call turns stay server-side.
+- **Providers** (`erp_assistant/providers/`): registered by name in `FACTORIES`
+  in `providers/__init__.py`. Each adapter converts the provider-neutral history
+  (documented in `providers/base.py`) to its own API format.
+  - `manual` (default) → hardcoded keyword-matched mockup replies from
+    `MOCK_REPLIES` in `manual_provider.py`. No AI, no API key, never calls tools.
   - `anthropic` → Anthropic Python SDK, default model `claude-opus-5-5`, effort
     `medium`, prompt caching, server-side refusal fallback.
   - `openai` / `openrouter` → OpenAI Python SDK (OpenRouter via its OpenAI-compatible
@@ -157,7 +168,8 @@ User types in chat ─► erp.assistant.conversation.action_send()
   - Claude: assistant turns are stored in `raw` and replayed **unchanged**
     (thinking blocks must come back exactly as received). History is append-only:
     never edit or delete earlier messages of a conversation.
-- **Settings**: Settings → ERP Assistant (provider, model, API key). Empty key →
+- **Settings**: Settings → ERP Assistant (provider, model, API key). Default is
+  mockup replies. Empty key →
   `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `OPENROUTER_API_KEY` from `.env`.
 - **System prompt** (`models/agent.py`) must stay static: no dates or IDs in it,
   or prompt caching breaks. Dynamic facts come from the `get_context` tool.
@@ -184,7 +196,9 @@ User types in chat ─► erp.assistant.conversation.action_send()
 
 ### Roadmap
 - [x] MVP: chat, Claude/OpenAI/OpenRouter, draft customer invoices
-- [ ] Chat in a systray/side panel (OWL component) instead of a form view
+- [x] ChatGPT-style chat screen (OWL client action) with saved sessions
+- [x] Mockup replies as the default provider, so the UI works without an API key
+- [ ] Chat in a systray/side panel as well
 - [ ] Streaming replies; run long agent loops in a background job
 - [ ] Local providers: Claude Code and OpenAI Codex running on the user's machine
 - [ ] More skills: `erp_assistant_sale` (quotations), `erp_assistant_stock`, `erp_assistant_purchase`
