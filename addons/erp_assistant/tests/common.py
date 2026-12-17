@@ -11,8 +11,8 @@ class FakeProvider:
     """Replays scripted turns instead of calling an AI provider.
 
     Each scripted turn is either a ``ProviderTurn`` or a callable taking the
-    history and returning one. Every history the agent sends is kept in
-    ``self.calls`` for assertions.
+    history and returning one. Its text is streamed in two pieces. Every
+    history the agent sends is kept in ``self.calls`` for assertions.
     """
 
     name = "fake"
@@ -21,10 +21,15 @@ class FakeProvider:
         self.turns = list(turns)
         self.calls = []
 
-    def chat(self, system, history, tools):
+    def stream(self, system, history, tools):
         self.calls.append(history)
         turn = self.turns.pop(0)
-        return turn(history) if callable(turn) else turn
+        turn = turn(history) if callable(turn) else turn
+        half = len(turn.text) // 2
+        for piece in (turn.text[:half], turn.text[half:]):
+            if piece:
+                yield piece
+        return turn
 
 
 def tool_turn(name, arguments, call_id="call_1"):

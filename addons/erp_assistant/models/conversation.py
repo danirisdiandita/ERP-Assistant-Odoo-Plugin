@@ -8,6 +8,16 @@ MAX_STEPS = 10
 CHAT_ROLES = ("user", "assistant", "error")
 
 
+def _text_events(stream):
+    """Yield a provider stream's text as events; returns its ``ProviderTurn``."""
+    while True:
+        try:
+            piece = next(stream)
+        except StopIteration as stop:
+            return stop.value
+        yield {"type": "text", "text": piece}
+
+
 class ErpAssistantConversation(models.Model):
     _name = "erp.assistant.conversation"
     _description = "ERP Assistant Conversation"
@@ -55,6 +65,20 @@ class ErpAssistantConversation(models.Model):
 
     @api.model
     def send_chat_message(self, conversation_id, text):
+        """Send a message and wait for the whole reply; returns ``{session, messages}``."""
+        for event in self._chat_events(conversation_id, text):
+            pass
+        return {"session": event["session"], "messages": event["messages"]}
+
+    @api.model
+    def _chat_events(self, conversation_id, text):
+        """Send a message and yield the reply as it is made. Events:
+
+        ``{"type": "session", "session"}`` once the message is stored,
+        ``{"type": "text", "text"}`` for each piece of the reply,
+        ``{"type": "tool", "name"}`` when a tool starts, and last
+        ``{"type": "done", "session", "messages"}`` with the saved chat.
+        """
         text = (text or "").strip()
         if not text:
             raise UserError(_("Type a message first."))
@@ -68,8 +92,13 @@ class ErpAssistantConversation(models.Model):
         for action in conversation._pending_actions():
             action._close("expired")
         conversation._add_message("user", content=text)
-        conversation._run_agent()
-        return {"session": conversation._chat_session(), "messages": conversation.get_chat_messages()}
+        yield {"type": "session", "session": conversation._chat_session()}
+        yield from conversation._run_agent()
+        yield {
+            "type": "done",
+            "session": conversation._chat_session(),
+            "messages": conversation.get_chat_messages(),
+        }
 
     # ------------------------------------------------------------------- agent
 
@@ -87,7 +116,8 @@ class ErpAssistantConversation(models.Model):
         )
 
     def _run_agent(self):
-        """Run the tool loop until the model answers without calling a tool."""
+        """Run the tool loop until the model answers without calling a tool,
+        yielding text and tool events (see ``_chat_events``)."""
         self.ensure_one()
         agent = self.env["erp.assistant.agent"].with_context(**{CONVERSATION_KEY: self.id})
         system = agent._get_system_prompt()
@@ -99,7 +129,8 @@ class ErpAssistantConversation(models.Model):
             return
         for _step in range(MAX_STEPS):
             try:
-                turn = provider.chat(system=system, history=self._history(), tools=tools)
+                stream = provider.stream(system=system, history=self._history(), tools=tools)
+                turn = yield from _text_events(stream)
             except ProviderError as e:
                 self._add_message("error", content=str(e))
                 return
@@ -120,6 +151,7 @@ class ErpAssistantConversation(models.Model):
             if not turn.tool_calls:
                 return
             for call in turn.tool_calls:
+                yield {"type": "tool", "name": call.name}
                 result, is_error = agent._run_tool(call.name, call.arguments)
                 self._add_message(
                     "tool", content=result, tool_call_id=call.id, tool_name=call.name, is_error=is_error

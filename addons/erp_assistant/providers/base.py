@@ -7,6 +7,9 @@ from dataclasses import dataclass, field
 #   {"role": "tool", "tool_call_id": str, "name": str, "content": str, "is_error": bool}
 #
 # Neutral tool definition: {"name": str, "description": str, "parameters": JSON schema}
+#
+# Every adapter has ``stream(system, history, tools)``: a generator that yields
+# the reply's text as it arrives (str pieces) and returns a ``ProviderTurn``.
 
 
 class ProviderError(Exception):
@@ -30,3 +33,13 @@ class ProviderTurn:
     # provider (Claude needs its thinking blocks back as they were sent).
     raw: object = None
     model: str = ""
+
+
+def finish(stream):
+    """Run a provider stream to its end; returns ``(text pieces, ProviderTurn)``."""
+    pieces = []
+    while True:
+        try:
+            pieces.append(next(stream))
+        except StopIteration as stop:
+            return pieces, stop.value

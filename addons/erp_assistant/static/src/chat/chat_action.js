@@ -13,7 +13,33 @@ import { ConnectAIDialog } from "./connect_ai_dialog";
 import { toSegments } from "./segments";
 
 const MODEL = "erp.assistant.conversation";
+const STREAM_URL = "/erp_assistant/chat/stream";
 const MAX_COMPOSER_HEIGHT = 200;
+// Keep following a streaming reply while the thread is within this many pixels of its end.
+const FOLLOW_DISTANCE = 120;
+
+/**
+ * Reads a newline-delimited JSON response and calls onEvent for each event.
+ */
+async function readEvents(response, onEvent) {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    for (;;) {
+        const { value, done } = await reader.read();
+        buffer += decoder.decode(value, { stream: !done });
+        const lines = buffer.split("\n");
+        buffer = lines.pop();
+        for (const line of lines) {
+            if (line.trim()) {
+                onEvent(JSON.parse(line));
+            }
+        }
+        if (done) {
+            return;
+        }
+    }
+}
 
 export class ChatAction extends Component {
     static template = "erp_assistant.ChatAction";
@@ -26,12 +52,15 @@ export class ChatAction extends Component {
         this.orm = useService("orm");
         this.user = useService("user");
         this.dialog = useService("dialog");
+        this.notification = useService("notification");
         this.state = useState({
             sessions: [],
             activeId: false,
             messages: [],
             draft: "",
             sending: false,
+            // The reply being streamed while sending: its text so far and the tool running, if any.
+            live: null,
             // {id, approved} of the approval card being decided, or null.
             deciding: null,
             connection: null,
@@ -58,6 +87,15 @@ export class ChatAction extends Component {
                 }
             },
             () => [this.state.messages.length, this.state.sending, this.state.activeId, this.isLocked]
+        );
+        useEffect(
+            () => {
+                const thread = this.threadRef.el;
+                if (thread && thread.scrollHeight - thread.scrollTop - thread.clientHeight < FOLLOW_DISTANCE) {
+                    thread.scrollTop = thread.scrollHeight;
+                }
+            },
+            () => [this.state.live?.text, this.state.live?.tool]
         );
         useEffect(
             () => this.resizeComposer(),
@@ -169,21 +207,75 @@ export class ChatAction extends Component {
         }
         const previousMessages = this.state.messages;
         this.state.sending = true;
+        this.state.live = { text: "", tool: "" };
         this.state.draft = "";
         this.state.messages = [...previousMessages, { id: `pending-${Date.now()}`, role: "user", content: text }];
-        let result;
+        let result = null;
+        let failure = _t("The reply was interrupted. Please try again.");
         try {
-            result = await this.orm.call(MODEL, "send_chat_message", [this.state.activeId, text]);
-        } catch (error) {
-            this.state.messages = previousMessages;
-            this.state.draft = text;
-            throw error;
+            const response = await fetch(STREAM_URL, { method: "POST", body: this.streamForm(text) });
+            if (!response.ok || !response.headers.get("Content-Type")?.includes("ndjson")) {
+                throw new Error("Unexpected response");
+            }
+            await readEvents(response, (event) => {
+                if (event.type === "done") {
+                    result = event;
+                } else if (event.type === "error") {
+                    failure = event.message;
+                } else {
+                    this.onStreamEvent(event);
+                }
+            });
+        } catch {
+            failure = _t("Could not reach the server. Reload the page and try again.");
         } finally {
             this.state.sending = false;
+            this.state.live = null;
+        }
+        if (!result) {
+            // Nothing was saved: the server rolls back a reply that did not finish.
+            this.state.messages = previousMessages;
+            this.state.draft = text;
+            this.notification.add(failure, { type: "danger" });
+            await this.loadSessions();
+            return;
         }
         this.state.activeId = result.session.id;
         this.state.messages = result.messages;
         await this.loadSessions();
+    }
+
+    streamForm(text) {
+        const form = new FormData();
+        form.append("csrf_token", odoo.csrf_token);
+        form.append("text", text);
+        form.append("conversation_id", this.state.activeId || "");
+        form.append("allowed_company_ids", JSON.stringify(this.user.context.allowed_company_ids || []));
+        return form;
+    }
+
+    onStreamEvent(event) {
+        const live = this.state.live;
+        if (event.type === "session") {
+            this.state.activeId = event.session.id;
+            if (!this.state.sessions.some((session) => session.id === event.session.id)) {
+                this.state.sessions = [event.session, ...this.state.sessions];
+            }
+        } else if (event.type === "text") {
+            // Text after a tool call is a new paragraph of the same reply.
+            if (live.tool && live.text) {
+                live.text = live.text.trimEnd() + "\n\n";
+            }
+            live.tool = "";
+            live.text += event.text;
+        } else if (event.type === "tool") {
+            live.tool = event.name;
+        }
+    }
+
+    toolLabel(name) {
+        const words = name.replace(/_/g, " ");
+        return words.charAt(0).toUpperCase() + words.slice(1);
     }
 
     onComposerKeydown(ev) {

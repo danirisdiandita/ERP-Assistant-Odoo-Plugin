@@ -24,6 +24,7 @@ for **ERP Assistant**, an AI chat assistant that acts inside Odoo.
 ├── config/odoo.conf
 └── addons/
     ├── erp_assistant/         # chat UI, provider adapters, tool registry
+    │   ├── controllers/       # chat.py: the streaming chat endpoint
     │   ├── models/            # access.py (app access policy), agent.py (tools), conversation.py (chat API + loop), message.py, settings
     │   ├── providers/         # manual (mockups), anthropic, openai (+ OpenRouter)
     │   ├── static/src/chat/   # OWL client action: the chat screen
@@ -147,11 +148,12 @@ Record URLs change from `/web#id=..&model=..` to `/odoo/...` in 17.2+/18.
 ```
 Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
    │  orm calls on erp.assistant.conversation:
-   │  get_chat_sessions() · get_chat_messages() · send_chat_message(id|false, text) · unlink
+   │  get_chat_sessions() · get_chat_messages() · unlink
    │  erp.assistant.action.decide_action(action_id, approved)
-   └─► send_chat_message expires a pending proposal, appends the user message, then
-       _run_agent(): loop (max 10 steps)
-         provider.chat(system, history, tools) ─► ProviderTurn(text, tool_calls, stop, raw)
+   │  POST /erp_assistant/chat/stream (text, conversation_id) ─► NDJSON events
+   └─► _chat_events() expires a pending proposal, appends the user message, then
+       _run_agent(): loop (max 10 steps), a generator of events
+         provider.stream(system, history, tools) yields text ─► returns ProviderTurn(text, tool_calls, stop, raw)
          for each tool call ─► erp.assistant.agent._run_tool(name, args)
                                  (validates args, runs in a savepoint as the CURRENT USER)
                                  write tools only propose ─► erp.assistant.action (pending)
@@ -167,9 +169,18 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
   "New chat" disabled; old sessions stay readable) and shows a **Connect AI**
   button for admins, or a notice for other users. The button opens
   `ConnectAIDialog` (`connect_ai_dialog.js`), whose tabs come from its `TABS` table.
+- **Streaming**: every reply streams. `controllers/chat.py` answers the POST with
+  newline-delimited JSON from `conversation._chat_events()`: `session`, `text`
+  pieces, `tool` (a status while a tool runs), then `done` with the saved
+  `{session, messages}`, or one `error`. Odoo closes the request's cursor before it
+  sends the body, so the stream opens its own cursor: committed at the end, rolled
+  back on an error or a disconnect, so a reply is saved whole or not at all.
+  `send_chat_message(id|false, text)` runs the same generator and returns the `done`
+  payload (tests and scripts use it).
 - **Providers** (`erp_assistant/providers/`): registered by name in `FACTORIES`
   in `providers/__init__.py`. Each adapter converts the provider-neutral history
-  (documented in `providers/base.py`) to its own API format.
+  (documented in `providers/base.py`) to its own API format, and its `stream()`
+  generator yields the reply's text as it arrives and returns a `ProviderTurn`.
   - `manual` → hardcoded keyword-matched mockup replies from
     `MOCK_REPLIES` in `manual_provider.py`. No AI, no API key, never calls tools.
   - `anthropic` → Anthropic Python SDK, default model `claude-opus-5-5`, effort
@@ -177,7 +188,9 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
   - `openai` / `openrouter` → OpenAI Python SDK (OpenRouter via its OpenAI-compatible
     `base_url`). Model name is required in Settings.
   - Claude: assistant turns are stored in `raw` and replayed **unchanged**
-    (thinking blocks must come back exactly as received). History is append-only:
+    (thinking blocks must come back exactly as received). After a mid-stream
+    refusal fallback, only text is kept before the `fallback` block
+    (`replayable_content`), so the declined attempt's tool calls never run. History is append-only:
     never edit or delete earlier messages of a conversation.
 - **Settings**: Settings → ERP Assistant (provider, model, API key). No provider
   is chosen by default. Empty key → the env var from `API_KEY_ENV` in
@@ -252,7 +265,8 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
 - [x] ChatGPT-style chat screen (OWL client action) with saved sessions
 - [x] Mockup replies provider, so the UI works without an API key (opt-in in Settings)
 - [ ] Chat in a systray/side panel as well
-- [ ] Streaming replies; run long agent loops in a background job
+- [x] Streaming replies
+- [ ] Run long agent loops in a background job
 - [x] Connect AI dialog: lock the chat until an admin connects a provider with an API key
 - [ ] Local providers: Claude Code and OpenAI Codex running on the user's machine
       (the dialog's "Connect with Claude Code" / "Connect with Codex" buttons are placeholders)

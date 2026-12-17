@@ -1,5 +1,11 @@
 """Hardcoded mockup replies, so the chat works without an AI provider or API key."""
+import re
+import time
+
 from .base import ProviderTurn
+
+# Pause between streamed words, so mockup replies type out like real ones.
+WORD_DELAY = 0.02
 
 MOCK_REPLIES = [
     (
@@ -71,6 +77,9 @@ def mock_reply(text):
 class ManualProvider:
     name = "manual"
 
-    def chat(self, system, history, tools):
-        text = next((m["content"] for m in reversed(history) if m["role"] == "user"), "")
-        return ProviderTurn(text=mock_reply(text), model="manual")
+    def stream(self, system, history, tools):
+        text = mock_reply(next((m["content"] for m in reversed(history) if m["role"] == "user"), ""))
+        for piece in re.findall(r"\S+\s*|\s+", text):
+            time.sleep(WORD_DELAY)
+            yield piece
+        return ProviderTurn(text=text, model="manual")

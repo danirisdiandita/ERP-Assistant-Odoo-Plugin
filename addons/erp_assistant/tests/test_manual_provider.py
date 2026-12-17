@@ -1,12 +1,16 @@
+from unittest.mock import patch
+
 from odoo.tests import BaseCase, tagged
 
-from odoo.addons.erp_assistant.providers import get_provider
+from odoo.addons.erp_assistant.providers import finish, get_provider, manual_provider
 
 
 def reply(text):
     history = [{"role": "user", "content": "earlier question about products"}, {"role": "user", "content": text}]
-    turn = get_provider("manual").chat(system="", history=history, tools=[])
+    with patch.object(manual_provider, "WORD_DELAY", 0):
+        pieces, turn = finish(get_provider("manual").stream(system="", history=history, tools=[]))
     assert not turn.tool_calls
+    assert len(pieces) > 1 and "".join(pieces) == turn.text, "the reply streams word by word"
     return turn.text
 
 

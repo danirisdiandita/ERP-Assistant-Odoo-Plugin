@@ -391,6 +391,22 @@
         overflow-wrap: anywhere;
     }
 
+    .o_erp_assistant_live {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .o_erp_assistant_tool_status {
+        display: inline-flex;
+        align-items: center;
+        margin-top: 0.25rem;
+        padding: 0.2rem 0.65rem;
+        border-radius: 1rem;
+        font-size: 0.85rem;
+        color: $o-gray-700;
+        background-color: $o-gray-100;
+    }
+
     .o_erp_assistant_typing {
         display: flex;
         gap: 0.3rem;
