@@ -1,12 +1,12 @@
 """Adapters between ERP Assistant and AI model providers.
 
-Each adapter takes the conversation in a provider-neutral form and returns
-a ``ProviderTurn``. Provider SDKs are imported lazily so the module installs
+Each adapter takes the conversation in a provider-neutral form, streams the
+reply's text and returns a ``ProviderTurn``. Provider SDKs are imported lazily so the module installs
 even when only one SDK is present.
 """
 import os
 
-from .base import ProviderError, ProviderTurn, ToolCall
+from .base import ProviderError, ProviderTurn, ToolCall, finish
 
 PROVIDERS = [
     ("manual", "Mockup replies (no AI)"),

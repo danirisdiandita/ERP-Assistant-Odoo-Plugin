@@ -56,10 +56,11 @@ class OpenAIProvider:
             kwargs["base_url"] = OPENROUTER_BASE_URL
         self.client = openai.OpenAI(**kwargs)
 
-    def chat(self, system, history, tools):
+    def stream(self, system, history, tools):
         openai = self._openai
+        text, calls, finish_reason, model = [], {}, None, None
         try:
-            response = self.client.chat.completions.create(
+            chunks = self.client.chat.completions.create(
                 model=self.model,
                 messages=to_openai_messages(system, history),
                 tools=[
@@ -73,7 +74,26 @@ class OpenAIProvider:
                     }
                     for t in tools
                 ],
+                stream=True,
             )
+            for chunk in chunks:
+                model = model or chunk.model
+                if not chunk.choices:
+                    continue
+                choice = chunk.choices[0]
+                finish_reason = choice.finish_reason or finish_reason
+                delta = choice.delta
+                if delta.content:
+                    text.append(delta.content)
+                    yield delta.content
+                # A tool call arrives in pieces: the id and name first, then
+                # its JSON arguments a fragment at a time.
+                for piece in delta.tool_calls or []:
+                    call = calls.setdefault(piece.index or 0, {"id": "", "name": "", "arguments": ""})
+                    call["id"] = call["id"] or piece.id or ""
+                    if piece.function:
+                        call["name"] = call["name"] or piece.function.name or ""
+                        call["arguments"] += piece.function.arguments or ""
         except openai.AuthenticationError as e:
             raise ProviderError(f"{self.label} rejected the API key.") from e
         except openai.NotFoundError as e:
@@ -86,22 +106,21 @@ class OpenAIProvider:
             raise ProviderError(f"{self.label} API error ({e.status_code}): {e.message}") from e
         except openai.APIConnectionError as e:
             raise ProviderError(f"Could not reach the {self.label} API.") from e
+        except openai.APIError as e:
+            raise ProviderError(f"{self.label} API error: {e.message}") from e
 
-        if not response.choices:
+        if model is None:
             raise ProviderError(f"{self.label} returned an empty response.")
-        choice = response.choices[0]
-        message = choice.message
-        calls = []
-        for tc in message.tool_calls or []:
+        tool_calls = []
+        for index in sorted(calls):
+            call = calls[index]
             try:
-                arguments = json.loads(tc.function.arguments or "{}")
+                arguments = json.loads(call["arguments"] or "{}")
             except json.JSONDecodeError:
                 arguments = None  # reported back to the model as a tool error
-            calls.append(ToolCall(tc.id, tc.function.name, arguments))
-        if calls:
+            tool_calls.append(ToolCall(call["id"] or f"call_{index}", call["name"], arguments))
+        if tool_calls:
             stop = "tool_use"
         else:
-            stop = {"length": "max_tokens", "content_filter": "refusal"}.get(choice.finish_reason, "end")
-        return ProviderTurn(
-            text=(message.content or "").strip(), tool_calls=calls, stop=stop, model=response.model or self.model
-        )
+            stop = {"length": "max_tokens", "content_filter": "refusal"}.get(finish_reason, "end")
+        return ProviderTurn(text="".join(text).strip(), tool_calls=tool_calls, stop=stop, model=model or self.model)

@@ -85,3 +85,12 @@ class TestChatApi(TransactionCase):
             [m["role"] for m in to_openai_messages("sys", history)], ["system", "user", "assistant", "user"]
         )
         self.assertNotIn("action", [m["role"] for m in conversation.get_chat_messages()])
+
+    def test_events_stream_text_and_tools_then_the_saved_chat(self):
+        with fake_provider(self.env, [tool_turn("get_context", {}), text_turn("All done.")]):
+            events = list(self.Conversation._chat_events(False, "What day is it?"))
+        self.assertEqual([e["type"] for e in events], ["session", "tool", "text", "text", "done"])
+        self.assertEqual("".join(e["text"] for e in events if e["type"] == "text"), "All done.")
+        self.assertEqual(events[1]["name"], "get_context")
+        self.assertEqual(events[0]["session"]["id"], events[-1]["session"]["id"])
+        self.assertEqual([m["role"] for m in events[-1]["messages"]], ["user", "assistant"])

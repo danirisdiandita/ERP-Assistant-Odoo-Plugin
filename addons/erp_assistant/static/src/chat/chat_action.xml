@@ -77,17 +77,23 @@
                                 <div t-else="" t-attf-class="o_erp_assistant_message o_erp_assistant_message_{{ message.role }}">
                                     <i t-if="message.role === 'error'" class="fa fa-exclamation-triangle me-2" aria-hidden="true"/>
                                     <div class="o_erp_assistant_content">
-                                        <t t-foreach="toSegments(message.content)" t-as="segment" t-key="segment_index">
-                                            <span t-if="segment.type === 'text'" t-esc="segment.value"/>
-                                            <a t-elif="segment.href.startsWith('/')" t-att-href="segment.href" t-esc="segment.value"/>
-                                            <a t-else="" t-att-href="segment.href" target="_blank" rel="noopener noreferrer"
-                                               t-esc="segment.value"/>
+                                        <t t-call="erp_assistant.ChatAction.Text">
+                                            <t t-set="content" t-value="message.content"/>
                                         </t>
                                     </div>
                                 </div>
                             </t>
-                            <div t-if="state.sending" class="o_erp_assistant_message o_erp_assistant_message_assistant">
-                                <div class="o_erp_assistant_typing" aria-label="ERP Assistant is typing">
+                            <div t-if="state.sending" class="o_erp_assistant_message o_erp_assistant_message_assistant o_erp_assistant_live">
+                                <div t-if="state.live.text" class="o_erp_assistant_content">
+                                    <t t-call="erp_assistant.ChatAction.Text">
+                                        <t t-set="content" t-value="state.live.text"/>
+                                    </t>
+                                </div>
+                                <div t-if="state.live.tool" class="o_erp_assistant_tool_status">
+                                    <i class="fa fa-circle-o-notch fa-spin me-2" aria-hidden="true"/>
+                                    <span t-esc="toolLabel(state.live.tool)"/>
+                                </div>
+                                <div t-elif="!state.live.text" class="o_erp_assistant_typing" aria-label="ERP Assistant is typing">
                                     <span/><span/><span/>
                                 </div>
                             </div>
@@ -100,6 +106,14 @@
                 </t>
             </main>
         </div>
+    </t>
+
+    <t t-name="erp_assistant.ChatAction.Text">
+        <t t-foreach="toSegments(content)" t-as="segment" t-key="segment_index">
+            <span t-if="segment.type === 'text'" t-esc="segment.value"/>
+            <a t-elif="segment.href.startsWith('/')" t-att-href="segment.href" t-esc="segment.value"/>
+            <a t-else="" t-att-href="segment.href" target="_blank" rel="noopener noreferrer" t-esc="segment.value"/>
+        </t>
     </t>
 
     <t t-name="erp_assistant.ChatAction.Action">
