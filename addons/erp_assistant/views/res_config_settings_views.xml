@@ -7,32 +7,15 @@
         <field name="arch" type="xml">
             <xpath expr="//form" position="inside">
                 <app data-string="ERP Assistant" string="ERP Assistant" name="erp_assistant">
-                    <block title="AI Provider" name="erp_assistant_provider_block">
-                        <setting string="Provider" help="The AI service that answers chat messages. Until one is chosen, the chat stays locked. Mockup replies answer with fixed sample text, need no API key and change nothing in Odoo.">
-                            <field name="erp_assistant_provider"/>
-                        </setting>
-                        <setting string="Model" invisible="not erp_assistant_provider or erp_assistant_provider == 'manual'" help="Leave empty with Claude to use claude-opus-5-5. Required for OpenAI and OpenRouter.">
-                            <field name="erp_assistant_model" placeholder="claude-opus-5-5"/>
-                        </setting>
-                        <setting string="API Key" invisible="not erp_assistant_provider or erp_assistant_provider == 'manual'" help="If empty, the server's ANTHROPIC_API_KEY, OPENAI_API_KEY or OPENROUTER_API_KEY environment variable is used.">
-                            <field name="erp_assistant_anthropic_api_key" password="True"
-                                   invisible="erp_assistant_provider != 'anthropic'"/>
-                            <field name="erp_assistant_openai_api_key" password="True"
-                                   invisible="erp_assistant_provider != 'openai'"/>
-                            <field name="erp_assistant_openrouter_api_key" password="True"
-                                   invisible="erp_assistant_provider != 'openrouter'"/>
+                    <block title="ERP Assistant" name="erp_assistant_block">
+                        <setting string="AI provider, access and apps"
+                                 help="Choose the AI provider, who can chat with it and which apps it may read or draft in.">
+                            <button name="%(erp_assistant.settings_page_action)d" type="action"
+                                    string="Open ERP Assistant settings" icon="oi-arrow-right" class="btn-link"/>
                         </setting>
                     </block>
                 </app>
             </xpath>
         </field>
-    </record>
-
-    <record id="action_erp_assistant_settings" model="ir.actions.act_window">
-        <field name="name">Settings</field>
-        <field name="res_model">res.config.settings</field>
-        <field name="view_mode">form</field>
-        <field name="target">inline</field>
-        <field name="context">{'module': 'erp_assistant', 'bin_size': False}</field>
     </record>
 </odoo>

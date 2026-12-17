@@ -136,7 +136,10 @@ class TestConnection(TransactionCase):
         self.assertEqual(self.env["erp.assistant.message"].search_count([]), messages)
 
     def connect(self, audience=None):
-        self.as_admin.save_api_key("openrouter", KEY, "some/model", audience)
+        values = {"connection": {"provider": "openrouter", "api_key": KEY, "model": "some/model"}}
+        if audience is not None:
+            values["audience"] = audience
+        return self.as_admin.save_settings(values)
 
     def test_everyone_can_use_by_default(self):
         self.connect()
@@ -167,3 +170,25 @@ class TestConnection(TransactionCase):
         self.connect({"mode": "members", "user_ids": [self.user.id]})
         self.as_admin.save_api_key("openrouter", "", "other/model")
         self.assertEqual(self.as_admin.get_settings()["audience"]["user_ids"], [self.user.id])
+
+    def test_settings_page_saves_only_the_parts_sent(self):
+        self.connect()
+        self.as_admin.save_settings({"audience": {"mode": "members", "user_ids": [self.user.id]}})
+        settings = self.as_admin.get_settings()
+        self.assertEqual((settings["provider"], settings["model"]), ("openrouter", "some/model"))
+        self.assertEqual(settings["audience"]["user_ids"], [self.user.id])
+        self.as_admin.save_settings({"app_access": {}})
+        self.assertEqual(self.as_admin.get_settings()["audience"]["user_ids"], [self.user.id])
+
+    def test_settings_page_validates_everything_before_writing(self):
+        with self.assertRaises(UserError):
+            self.as_admin.save_settings({
+                "connection": {"provider": "openrouter", "api_key": KEY, "model": "some/model"},
+                "audience": {"mode": "members", "user_ids": []},
+            })
+        self.assertFalse(self.params.get_param("erp_assistant.provider"))
+        self.assertFalse(self.params.get_param("erp_assistant.openrouter_api_key"))
+
+    def test_only_admins_save_the_settings_page(self):
+        with self.assertRaises(AccessError):
+            self.as_user.save_settings({"audience": {"mode": "everyone"}})

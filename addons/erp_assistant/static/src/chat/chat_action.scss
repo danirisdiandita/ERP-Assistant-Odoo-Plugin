@@ -482,19 +482,6 @@
     }
 }
 
-.o_erp_assistant_connect_dialog .o_erp_assistant_or {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-
-    &::before,
-    &::after {
-        content: "";
-        flex: 1 1 auto;
-        border-top: 1px solid $border-color;
-    }
-}
-
 .o_erp_assistant_user_dropdown {
     min-width: 15rem;
     padding: 0.35rem;

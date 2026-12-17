@@ -30,7 +30,7 @@ in `static/src/`.
 - **Destructive actions** use `confirmClass: "btn-danger"` and say what is lost.
 - Escape and the close button cancel. Never make a dialog that can't be dismissed.
 - Reuse Odoo's `Dialog` / `ConfirmationDialog` before writing a custom modal.
-  Custom dialogs (like `ConnectAIDialog`) wrap `Dialog` so they get the same
+  Custom dialogs wrap `Dialog` so they get the same
   header, footer, focus trap and keyboard handling.
 
 ## 3. Feedback

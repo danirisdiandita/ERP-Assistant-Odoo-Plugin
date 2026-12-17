@@ -1,0 +1,231 @@
+/** @odoo-module **/
+
+import { Component, onWillStart, useState } from "@odoo/owl";
+import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
+import { _lt, _t } from "@web/core/l10n/translation";
+import { RPCError } from "@web/core/network/rpc_service";
+import { MultiRecordSelector } from "@web/core/record_selectors/multi_record_selector";
+import { registry } from "@web/core/registry";
+import { useService } from "@web/core/utils/hooks";
+import { Layout } from "@web/search/layout";
+import { standardActionServiceProps } from "@web/webclient/actions/action_service";
+import { useSetupAction } from "@web/webclient/actions/action_hook";
+
+export const PROVIDER_TABS = [
+    {
+        id: "openrouter",
+        label: _lt("OpenRouter"),
+        provider: "openrouter",
+        modelRequired: true,
+        modelPlaceholder: _lt("Model ID from openrouter.ai/models"),
+        connect: null,
+    },
+    {
+        id: "claude",
+        label: _lt("Claude"),
+        provider: "anthropic",
+        modelRequired: false,
+        modelPlaceholder: _lt("claude-opus-5-5 (default)"),
+        models: [
+            { id: "", label: _lt("Claude Opus 5.5 (default)") },
+            { id: "claude-sonnet-5-5", label: _lt("Claude Sonnet 5.5") },
+            { id: "claude-haiku-5-5", label: _lt("Claude Haiku 5.5") },
+            { id: "claude-fable-5-2", label: _lt("Claude Fable 5.2") },
+        ],
+        connect: {
+            label: _lt("Connect with Claude Code"),
+            comingSoon: _lt("Connecting from Claude Code is coming soon. Use an API key for now."),
+        },
+    },
+    {
+        id: "chatgpt",
+        label: _lt("ChatGPT"),
+        provider: "openai",
+        modelRequired: true,
+        modelPlaceholder: _lt("Model ID, e.g. from platform.openai.com/docs/models"),
+        connect: {
+            label: _lt("Connect with Codex"),
+            comingSoon: _lt("Connecting from Codex is coming soon. Use an API key for now."),
+        },
+    },
+];
+
+export const AUDIENCES = [
+    { id: "me", label: _lt("Only me") },
+    { id: "everyone", label: _lt("Everyone") },
+    { id: "members", label: _lt("Selected people") },
+];
+
+export const LEVELS = [
+    { id: "off", label: _lt("Off"), buttonClass: "btn-outline-secondary" },
+    { id: "read", label: _lt("Read"), buttonClass: "btn-outline-primary" },
+    { id: "draft", label: _lt("Drafts"), buttonClass: "btn-outline-warning" },
+];
+
+/**
+ * ERP Assistant settings: AI provider, who can use it, and app access, saved together.
+ *
+ * The page keeps a snapshot of each part as loaded; Save sends only the parts that
+ * differ from it, and leaving with unsaved parts asks first.
+ */
+export class SettingsAction extends Component {
+    static template = "erp_assistant.SettingsAction";
+    static components = { Layout, MultiRecordSelector };
+    static props = { ...standardActionServiceProps };
+
+    setup() {
+        this.orm = useService("orm");
+        this.notification = useService("notification");
+        this.dialog = useService("dialog");
+        this.user = useService("user");
+        this.tabs = PROVIDER_TABS;
+        this.audiences = AUDIENCES;
+        this.levels = LEVELS;
+        this.userDomain = [["share", "=", false]];
+        this.state = useState({ settings: null, apps: [], form: null, saving: false, error: "" });
+        onWillStart(() => this.load());
+        useSetupAction({ beforeLeave: () => this.confirmLeave() });
+    }
+
+    async load() {
+        const [settings, apps] = await Promise.all([
+            this.orm.call("erp.assistant.connection", "get_settings", []),
+            this.orm.call("erp.assistant.access", "get_app_access", []),
+        ]);
+        this.state.settings = settings;
+        this.state.apps = apps;
+        this.reset();
+    }
+
+    reset() {
+        const { settings, apps } = this.state;
+        const current = PROVIDER_TABS.find((tab) => tab.provider === settings.provider);
+        const { mode, user_ids } = settings.audience;
+        const onlyMe = mode === "members" && user_ids.length === 1 && user_ids[0] === this.user.userId;
+        this.state.form = {
+            tabId: (current || PROVIDER_TABS[0]).id,
+            // One key and model per tab, so switching tabs keeps what was typed.
+            keys: Object.fromEntries(PROVIDER_TABS.map((tab) => [tab.id, ""])),
+            models: Object.fromEntries(PROVIDER_TABS.map((tab) => [tab.id, tab === current ? settings.model : ""])),
+            audience: onlyMe ? "me" : mode,
+            members: mode === "members" ? [...user_ids] : [],
+            levels: Object.fromEntries(apps.map((app) => [app.module, app.level])),
+        };
+        this.state.error = "";
+        this.saved = this.serialize(this.parts());
+    }
+
+    get display() {
+        return { controlPanel: {} };
+    }
+
+    get tab() {
+        return PROVIDER_TABS.find((tab) => tab.id === this.state.form.tabId);
+    }
+
+    isCurrent(tab) {
+        return tab.provider === this.state.settings.provider;
+    }
+
+    get hasKey() {
+        return Boolean(this.state.settings.has_key[this.tab.provider]);
+    }
+
+    get modelOptions() {
+        const { models } = this.tab;
+        const model = this.state.form.models[this.tab.id];
+        return models.some((option) => option.id === model) ? models : [...models, { id: model, label: model }];
+    }
+
+    parts() {
+        const { form } = this.state;
+        const audience =
+            form.audience === "everyone"
+                ? { mode: "everyone", user_ids: [] }
+                : { mode: "members", user_ids: form.audience === "me" ? [this.user.userId] : form.members };
+        return {
+            connection: { provider: this.tab.provider, api_key: form.keys[this.tab.id], model: form.models[this.tab.id] },
+            audience,
+            app_access: { ...form.levels },
+        };
+    }
+
+    serialize(parts) {
+        return Object.fromEntries(Object.entries(parts).map(([name, value]) => [name, JSON.stringify(value)]));
+    }
+
+    changes() {
+        const parts = this.parts();
+        const now = this.serialize(parts);
+        return Object.fromEntries(Object.keys(parts).filter((name) => now[name] !== this.saved[name]).map((name) => [name, parts[name]]));
+    }
+
+    get isDirty() {
+        return Object.keys(this.changes()).length > 0;
+    }
+
+    get canSave() {
+        const changes = this.changes();
+        const { connection, audience } = changes;
+        if (!Object.keys(changes).length || this.state.saving) {
+            return false;
+        }
+        if (connection) {
+            const keyOk = Boolean(connection.api_key.trim()) || this.hasKey;
+            const modelOk = !this.tab.modelRequired || Boolean(connection.model.trim());
+            if (!keyOk || !modelOk) {
+                return false;
+            }
+        }
+        return !audience || audience.mode === "everyone" || audience.user_ids.length > 0;
+    }
+
+    async save() {
+        if (!this.canSave) {
+            return false;
+        }
+        this.state.saving = true;
+        this.state.error = "";
+        try {
+            await this.orm.call("erp.assistant.connection", "save_settings", [this.changes()]);
+        } catch (error) {
+            if (!(error instanceof RPCError)) {
+                throw error;
+            }
+            this.state.error = error.data?.message || error.message;
+            return false;
+        } finally {
+            this.state.saving = false;
+        }
+        await this.load();
+        this.notification.add(_t("Settings saved."), { type: "success" });
+        return true;
+    }
+
+    confirmLeave() {
+        if (!this.isDirty) {
+            return true;
+        }
+        return new Promise((resolve) => {
+            this.dialog.add(ConfirmationDialog, {
+                title: _t("Save changes?"),
+                body: _t("You changed the ERP Assistant settings but haven't saved them."),
+                confirmLabel: _t("Save"),
+                confirm: async () => resolve(await this.save()),
+                cancelLabel: _t("Discard"),
+                cancel: () => resolve(true),
+                dismiss: () => resolve(false),
+            });
+        });
+    }
+
+    modelCount(app) {
+        return app.models === 1 ? _t("1 model") : _t("%s models", app.models);
+    }
+
+    connectLocal() {
+        this.notification.add(this.tab.connect.comingSoon.toString(), { type: "info" });
+    }
+}
+
+registry.category("actions").add("erp_assistant.settings", SettingsAction);

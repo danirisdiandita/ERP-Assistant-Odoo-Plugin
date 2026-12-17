@@ -33,16 +33,12 @@
                         <span class="o_erp_assistant_user_name" t-esc="user.name"/>
                         <i class="fa fa-ellipsis-h ms-auto text-muted" aria-hidden="true"/>
                     </t>
-                    <DropdownItem t-if="state.connection.can_configure" onSelected="() => this.openAISettings()">
+                    <DropdownItem t-if="state.connection.can_configure" onSelected="() => this.openSettings()">
                         <i class="fa fa-cog me-2" aria-hidden="true"/>Settings
                         <div class="o_erp_assistant_menu_hint">
                             <t t-if="state.connection.connected">Provider: <t t-esc="state.connection.provider_label"/></t>
-                            <t t-else="">AI provider and model</t>
+                            <t t-else="">AI provider, access and apps</t>
                         </div>
-                    </DropdownItem>
-                    <DropdownItem t-if="state.connection.can_configure" onSelected="() => this.openAppAccess()">
-                        <i class="fa fa-th-large me-2" aria-hidden="true"/>App access
-                        <div class="o_erp_assistant_menu_hint">Apps the assistant may read or draft in</div>
                     </DropdownItem>
                     <div t-else="" class="dropdown-item-text text-muted o_erp_assistant_menu_hint">
                         AI settings are managed by your administrator.
@@ -176,7 +172,7 @@
     <t t-name="erp_assistant.ChatAction.Connect">
         <div t-if="isLocked" class="o_erp_assistant_connect">
             <button t-if="state.connection.can_configure" type="button"
-                    class="btn btn-primary o_erp_assistant_connect_button" t-on-click="openAISettings">
+                    class="btn btn-primary o_erp_assistant_connect_button" t-on-click="openSettings">
                 <i class="fa fa-plug" aria-hidden="true"/>
                 <span t-if="state.connection.connected">Open AI settings</span>
                 <span t-else="">Connect AI</span>

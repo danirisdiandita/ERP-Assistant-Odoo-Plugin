@@ -167,8 +167,7 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
   tool-call turns stay server-side.
   Until a provider is connected the chat is locked (composer, suggestions and
   "New chat" disabled; old sessions stay readable) and shows a **Connect AI**
-  button for admins, or a notice for other users. The button opens
-  `ConnectAIDialog` (`connect_ai_dialog.js`), whose tabs come from its `TABS` table.
+  button for admins, or a notice for other users. The button opens the settings page.
 - **Streaming**: every reply streams. `controllers/chat.py` answers the POST with
   newline-delimited JSON from `conversation._chat_events()`: `session`, `text`
   pieces, `tool` (a status while a tool runs), then `done` with the saved
@@ -192,23 +191,30 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
     refusal fallback, only text is kept before the `fallback` block
     (`replayable_content`), so the declined attempt's tool calls never run. History is append-only:
     never edit or delete earlier messages of a conversation.
-- **Settings**: Settings → ERP Assistant (provider, model, API key). No provider
+- **Settings page** (`static/src/settings/`, client action `erp_assistant.settings`,
+  `settings_page_action`): the one place to configure the assistant, opened from the
+  chat's profile menu → **Settings**, Configuration → Settings, or the button in
+  Odoo's Settings → ERP Assistant. Three sections: AI provider (tabs from
+  `PROVIDER_TABS`), who can use it, and app access. The page snapshots each part on
+  load; Save sends only the parts that changed to
+  `erp.assistant.connection.save_settings({connection?, audience?, app_access?})`,
+  which validates everything before writing, in one transaction. Leaving with unsaved
+  changes asks Save / Discard (`useSetupAction` `beforeLeave`). No provider
   is chosen by default. Empty key → the env var from `API_KEY_ENV` in
   `providers/__init__.py` (`ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `OPENROUTER_API_KEY`).
 - **Connection gate**: `erp.assistant.connection.get_status()` returns
   `{connected, can_use, provider, provider_label, can_configure}`, never a key. Connected =
   provider set and either `manual` or a key (stored or env var). `send_chat_message`
-  refuses with `UserError` when not connected. Admins connect with
-  `save_api_key(provider, api_key, model, audience)`.
+  refuses with `UserError` when not connected.
 - **Who can use the AI**: the `erp_assistant.audience` system parameter,
-  `{"mode": "everyone" | "members", "user_ids": [...]}`, set in the AI settings
-  dialog (Only me / Everyone / Selected people; "Only me" is `members` with the
+  `{"mode": "everyone" | "members", "user_ids": [...]}`, set on the settings
+  page (Only me / Everyone / Selected people; "Only me" is `members` with the
   admin's id). Unset means everyone. `get_status()` adds `can_use`; the chat locks
   for users who can't, and `_chat_events` refuses them with `AccessError`. Only
   internal users can be listed.
 - **App access** (`models/access.py`, `erp.assistant.access`): one place for what the
-  assistant may touch. Admins set each installed app to `off`, `read` or `draft` in the
-  chat's profile menu → **App access** (`AppAccessDialog`); stored as JSON in the
+  assistant may touch. Admins set each installed app to `off`, `read` or `draft` on the
+  settings page; stored as JSON in the
   `erp_assistant.app_access` system parameter. An app owns the models first defined by
   itself and the non-application modules it depends on (minus `INFRA_MODULES`).
   `SHARED_MODELS` (partners, products, currencies, ...) follow the highest enabled level.
