@@ -47,6 +47,10 @@ docker compose run --rm odoo odoo -d dev -u erp_assistant,erp_assistant_account 
 docker compose exec odoo odoo shell -d dev --no-http    # Python shell with `env`
 ```
 
+**Workflow:** every feature, bug fix or chore is done in a disposable git worktree
+and merged into the `local` branch. Pushing to `origin` is always done manually by
+the user. Follow [.agents/worktree.md](.agents/worktree.md).
+
 A change is done when the module upgrades without `WARNING`/`ERROR` lines that
 mention it, and all tests pass.
 
