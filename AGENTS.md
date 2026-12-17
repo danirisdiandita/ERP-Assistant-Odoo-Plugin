@@ -148,18 +148,21 @@ Record URLs change from `/web#id=..&model=..` to `/odoo/...` in 17.2+/18.
 Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
    │  orm calls on erp.assistant.conversation:
    │  get_chat_sessions() · get_chat_messages() · send_chat_message(id|false, text) · unlink
-   └─► send_chat_message appends the user message, then
+   │  erp.assistant.action.decide_action(action_id, approved)
+   └─► send_chat_message expires a pending proposal, appends the user message, then
        _run_agent(): loop (max 10 steps)
          provider.chat(system, history, tools) ─► ProviderTurn(text, tool_calls, stop, raw)
          for each tool call ─► erp.assistant.agent._run_tool(name, args)
                                  (validates args, runs in a savepoint as the CURRENT USER)
+                                 write tools only propose ─► erp.assistant.action (pending)
          stop when the model answers without tool calls
 ```
 
 - **Chat UI**: ChatGPT-style client action (sidebar of sessions, empty state,
   thread). Sessions are `erp.assistant.conversation` records; the UI only sees
   `{id, name}` sessions and `{id, role, content}` messages (user, assistant text,
-  error). Tool rows and empty tool-call turns stay server-side.
+  error), plus `{id, role: "action", action}` approval cards. Tool rows and empty
+  tool-call turns stay server-side.
   Until a provider is connected the chat is locked (composer, suggestions and
   "New chat" disabled; old sessions stay readable) and shows a **Connect AI**
   button for admins, or a notice for other users. The button opens
@@ -198,6 +201,17 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
   `group_records` (read) and `create_draft`, `update_draft` (draft). Drafts are records
   whose `state` is in `DRAFT_STATES`; stateless models can be created, not edited.
   Writes run with mail tracking and notifications off.
+- **Approval** (`models/action.py`, `erp.assistant.action`): every write tool
+  (`create_draft`, `update_draft`, `create_invoice`, `create_partner`) checks and
+  dry-runs the write (rolled back), then stores a `pending` action with the model's
+  `summary`, button labels and a server-built `preview`, and writes nothing. The chat
+  shows it as a card; `decide_action(id, approved)` cancels it or re-checks everything
+  as the deciding user and writes it through `_apply`, the only place approved writes
+  happen. One pending action per chat; a new user message or 24 hours expire it.
+  Actions are created and decided only by server code (context markers RPC can't
+  send), so their values can't be edited. Each outcome appends an `action` message
+  whose content is an `[Approval] ...` note; `_history` joins notes into the next
+  user turn, so provider histories keep alternating.
 - **System prompt** (`models/agent.py`) must stay static: no dates or IDs in it,
   or prompt caching breaks. Dynamic facts come from the `get_context` tool.
 
@@ -219,8 +233,9 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
 - **No `sudo()` in tools.** Tools act with the logged-in user's rights; that is
   what makes the assistant safe to give to every employee.
 - **Irreversible or external actions stay with the human.** Create drafts; don't
-  post/confirm/send/pay/delete. If such a tool is ever added, it must require an
-  explicit confirmation step in the UI, not just the model's decision.
+  post/confirm/send/pay/delete. Every write is enforced as a proposal: a tool that
+  writes must go through `erp.assistant.action._propose`, never `create`/`write`
+  directly, so it only happens when the user clicks the approval card's button.
 - Cap search results (`limit`) and keep outputs small; the model pays per token.
 - Never put secrets or other users' private data in tool results.
 - **Draft is the maximum.** Tools never call record methods (no `action_post`,
@@ -242,6 +257,6 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
 - [ ] Local providers: Claude Code and OpenAI Codex running on the user's machine
       (the dialog's "Connect with Claude Code" / "Connect with Codex" buttons are placeholders)
 - [ ] More skills: `erp_assistant_sale` (quotations), `erp_assistant_stock`, `erp_assistant_purchase`
-- [ ] Confirmation UI for actions that post/send/pay
+- [x] Confirmation UI: every write is an approval card the user approves or cancels
 - [ ] Usage and cost tracking per user/company
 - [x] App access settings, generic read/draft tools
