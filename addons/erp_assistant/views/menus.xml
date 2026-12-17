@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <menuitem id="erp_assistant_menu_root" name="ERP Assistant" action="conversation_action_chat" sequence="10"/>
+    <menuitem id="erp_assistant_menu_root" name="ERP Assistant" action="conversation_action_chat" sequence="10"
+              web_icon="erp_assistant,static/description/icon.png"/>
     <menuitem id="erp_assistant_menu_chat" name="Chat"
               parent="erp_assistant_menu_root" action="conversation_action_chat" sequence="10"/>
     <menuitem id="erp_assistant_menu_config" name="Configuration"
