@@ -1,4 +1,46 @@
-__pycache__/
-*.pyc
+# Secrets
 .env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+/build/
+/dist/
+
+# Test and lint tooling
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.ruff_cache/
+.mypy_cache/
+
+# Odoo runtime and data
 *.log
+/filestore/
+/sessions/
+/data/
+/backups/
+/*.sql
+/*.sql.gz
+/*.dump
+/*.zip
+
+# Docker local overrides
+docker-compose.override.yml
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# Claude Code local settings
+.claude/settings.local.json
