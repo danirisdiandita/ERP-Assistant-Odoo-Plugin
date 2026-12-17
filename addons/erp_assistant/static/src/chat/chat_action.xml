@@ -4,7 +4,8 @@
         <div class="o_action o_erp_assistant_chat">
             <aside class="o_erp_assistant_sidebar">
                 <div class="o_erp_assistant_brand">ERP Assistant</div>
-                <button type="button" class="o_erp_assistant_row o_erp_assistant_new" t-on-click="newChat">
+                <button type="button" class="o_erp_assistant_row o_erp_assistant_new"
+                        t-att-disabled="isLocked" t-on-click="newChat">
                     <i class="fa fa-pencil-square-o" aria-hidden="true"/>
                     <span>New chat</span>
                 </button>
@@ -33,11 +34,12 @@
             <main class="o_erp_assistant_main">
                 <div t-if="!state.messages.length" class="o_erp_assistant_empty">
                     <h1 class="o_erp_assistant_heading">Ready when you are.</h1>
+                    <t t-call="erp_assistant.ChatAction.Connect"/>
                     <t t-call="erp_assistant.ChatAction.Composer"/>
                     <div class="o_erp_assistant_suggestions">
                         <button t-foreach="suggestions" t-as="suggestion" t-key="suggestion_index"
                                 type="button" class="o_erp_assistant_suggestion"
-                                t-att-disabled="state.sending"
+                                t-att-disabled="state.sending or isLocked"
                                 t-on-click="() => this.send(suggestion.text)">
                             <i t-attf-class="fa {{ suggestion.icon }}" aria-hidden="true"/>
                             <span t-esc="suggestion.text"/>
@@ -61,6 +63,7 @@
                         </div>
                     </div>
                     <div class="o_erp_assistant_footer">
+                        <t t-call="erp_assistant.ChatAction.Connect"/>
                         <t t-call="erp_assistant.ChatAction.Composer"/>
                     </div>
                 </t>
@@ -68,10 +71,25 @@
         </div>
     </t>
 
+    <t t-name="erp_assistant.ChatAction.Connect">
+        <div t-if="isLocked" class="o_erp_assistant_connect">
+            <button t-if="state.connection.can_configure" type="button"
+                    class="btn btn-primary o_erp_assistant_connect_button" t-on-click="openConnectDialog">
+                <i class="fa fa-plug" aria-hidden="true"/>
+                <span>Connect AI</span>
+            </button>
+            <div t-else="" class="o_erp_assistant_connect_notice">
+                <i class="fa fa-plug" aria-hidden="true"/>
+                <span>An administrator needs to connect an AI provider.</span>
+            </div>
+        </div>
+    </t>
+
     <t t-name="erp_assistant.ChatAction.Composer">
-        <form class="o_erp_assistant_composer" t-on-submit.prevent="() => this.send()">
-            <textarea t-ref="composer" rows="1" placeholder="Ask ERP Assistant"
-                      t-model="state.draft" t-on-keydown="onComposerKeydown"/>
+        <form class="o_erp_assistant_composer" t-att-class="{ o_erp_assistant_locked: isLocked }"
+              t-on-submit.prevent="() => this.send()">
+            <textarea t-ref="composer" rows="1" t-att-placeholder="composerPlaceholder"
+                      t-att-disabled="isLocked" t-model="state.draft" t-on-keydown="onComposerKeydown"/>
             <button type="submit" class="o_erp_assistant_send" title="Send" aria-label="Send"
                     t-att-disabled="!canSend">
                 <i class="fa fa-arrow-up" aria-hidden="true"/>

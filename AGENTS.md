@@ -156,6 +156,10 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
   thread). Sessions are `erp.assistant.conversation` records; the UI only sees
   `{id, name}` sessions and `{id, role, content}` messages (user, assistant text,
   error). Tool rows and empty tool-call turns stay server-side.
+  Until a provider is connected the chat is locked (composer, suggestions and
+  "New chat" disabled; old sessions stay readable) and shows a **Connect AI**
+  button for admins, or a notice for other users. The button opens
+  `ConnectAIDialog` (`connect_ai_dialog.js`), whose tabs come from its `TABS` table.
 - **Providers** (`erp_assistant/providers/`): registered by name in `FACTORIES`
   in `providers/__init__.py`. Each adapter converts the provider-neutral history
   (documented in `providers/base.py`) to its own API format.
@@ -205,7 +209,9 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
 - [x] Mockup replies provider, so the UI works without an API key (opt-in in Settings)
 - [ ] Chat in a systray/side panel as well
 - [ ] Streaming replies; run long agent loops in a background job
+- [x] Connect AI dialog: lock the chat until an admin connects a provider with an API key
 - [ ] Local providers: Claude Code and OpenAI Codex running on the user's machine
+      (the dialog's "Connect with Claude Code" / "Connect with Codex" buttons are placeholders)
 - [ ] More skills: `erp_assistant_sale` (quotations), `erp_assistant_stock`, `erp_assistant_purchase`
 - [ ] Confirmation UI for actions that post/send/pay
 - [ ] Usage and cost tracking per user/company
