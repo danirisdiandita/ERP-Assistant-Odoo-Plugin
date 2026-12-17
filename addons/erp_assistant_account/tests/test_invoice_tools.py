@@ -53,13 +53,15 @@ class TestInvoiceTools(AccountTestInvoicingCommon):
         self.assertEqual(self.env["account.move"].search_count([]), count)
 
     def test_chat_creates_invoice(self):
-        conversation = self.env["erp.assistant.conversation"].create({"prompt": "Invoice partner_a for 3 of product_a"})
         turns = [
             tool_turn("create_invoice", {"partner_id": self.partner_a.id, "lines": [{"product_id": self.product_a.id, "quantity": 3}]}),
             text_turn("Draft invoice created."),
         ]
         with fake_provider(self.env, turns):
-            conversation.action_send()
+            session = self.env["erp.assistant.conversation"].send_chat_message(
+                False, "Invoice partner_a for 3 of product_a"
+            )["session"]
+        conversation = self.env["erp.assistant.conversation"].browse(session["id"])
         tool_msg = conversation.message_ids.filtered(lambda m: m.role == "tool")
         self.assertFalse(tool_msg.is_error, tool_msg.content)
         move = self.env["account.move"].browse(json.loads(tool_msg.content)["id"])

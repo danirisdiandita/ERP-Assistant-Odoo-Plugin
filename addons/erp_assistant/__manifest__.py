@@ -1,6 +1,6 @@
 {
     "name": "ERP Assistant",
-    "version": "17.0.1.0.0",
+    "version": "17.0.1.1.0",
     "summary": "AI chat assistant that works inside Odoo",
     "description": """
 Chat with an AI assistant that acts in Odoo through tools.
@@ -15,7 +15,6 @@ connection and the tool registry.
     "data": [
         "security/erp_assistant_security.xml",
         "security/ir.model.access.csv",
-        "views/conversation_views.xml",
         "views/res_config_settings_views.xml",
         "views/menus.xml",
     ],

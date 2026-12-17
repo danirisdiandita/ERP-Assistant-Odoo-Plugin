@@ -1,15 +1,10 @@
-import json
-import re
-
-from markupsafe import Markup, escape
-
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
 from ..providers import DEFAULT_PROVIDER, ProviderError, get_provider
 
 MAX_STEPS = 10
-_URL_RE = re.compile(r"(https?://[^\s<)\]]+|/web#[^\s<)\]]+)")
+CHAT_ROLES = ("user", "assistant", "error")
 
 
 class ErpAssistantConversation(models.Model):
@@ -24,27 +19,43 @@ class ErpAssistantConversation(models.Model):
     )
     company_id = fields.Many2one("res.company", required=True, default=lambda self: self.env.company)
     message_ids = fields.One2many("erp.assistant.message", "conversation_id")
-    prompt = fields.Text()
-    transcript_html = fields.Html(compute="_compute_transcript_html", sanitize=False)
 
     def write(self, vals):
         if "user_id" in vals and not self.env.is_superuser():
             raise UserError(_("A conversation cannot be moved to another user."))
         return super().write(vals)
 
-    # ----------------------------------------------------------------- actions
+    # ---------------------------------------------------------------- chat API
 
-    def action_send(self):
+    def _chat_session(self):
+        return {"id": self.id, "name": self.name}
+
+    @api.model
+    def get_chat_sessions(self):
+        conversations = self.search([("user_id", "=", self.env.uid)], order="write_date desc, id desc", limit=100)
+        return [conv._chat_session() for conv in conversations]
+
+    def get_chat_messages(self):
         self.ensure_one()
-        text = (self.prompt or "").strip()
+        return [
+            {"id": msg.id, "role": msg.role, "content": msg.content}
+            for msg in self.message_ids
+            if msg.role in CHAT_ROLES and msg.content
+        ]
+
+    @api.model
+    def send_chat_message(self, conversation_id, text):
+        text = (text or "").strip()
         if not text:
             raise UserError(_("Type a message first."))
-        if not self.message_ids:
-            self.name = text[:60]
-        self.prompt = False
-        self._add_message("user", content=text)
-        self._run_agent()
-        return True
+        conversation = self.browse(conversation_id) if conversation_id else self.create({})
+        conversation.ensure_one()
+        # Always write, even with no values: it bumps write_date so the session
+        # moves to the top of the list, and checks write access to the record.
+        conversation.write({} if conversation.message_ids else {"name": text[:60]})
+        conversation._add_message("user", content=text)
+        conversation._run_agent()
+        return {"session": conversation._chat_session(), "messages": conversation.get_chat_messages()}
 
     # ------------------------------------------------------------------- agent
 
@@ -125,45 +136,3 @@ class ErpAssistantConversation(models.Model):
                     "is_error": msg.is_error,
                 })
         return history
-
-    # -------------------------------------------------------------- transcript
-
-    @api.depends("message_ids.content", "message_ids.role")
-    def _compute_transcript_html(self):
-        for conv in self:
-            parts = [self._render_message(m) for m in conv.message_ids]
-            conv.transcript_html = Markup("").join(parts) or Markup(
-                '<p class="text-muted">%s</p>'
-            ) % _("Ask something below, e.g. \"Create an invoice for Azure Interior: 5 desks at 150\".")
-
-    @staticmethod
-    def _format_text(text):
-        html = str(escape(text or ""))
-        html = _URL_RE.sub(r'<a href="\1" target="_blank">\1</a>', html)
-        return Markup(html.replace("\n", "<br/>"))
-
-    def _render_message(self, msg):
-        if msg.role == "user":
-            return Markup(
-                '<div class="d-flex justify-content-end mb-2">'
-                '<div class="bg-primary text-white rounded px-3 py-2" style="max-width:75%%">%s</div></div>'
-            ) % self._format_text(msg.content)
-        if msg.role == "assistant":
-            html = Markup("")
-            if msg.content:
-                html += Markup(
-                    '<div class="d-flex mb-2"><div class="bg-light border rounded px-3 py-2" '
-                    'style="max-width:75%%">%s</div></div>'
-                ) % self._format_text(msg.content)
-            for call in msg.tool_calls or []:
-                html += Markup('<div class="small text-muted mb-1">&#128295; %s %s</div>') % (
-                    call.get("name"), json.dumps(call.get("arguments"), ensure_ascii=False)[:300]
-                )
-            return html
-        if msg.role == "tool":
-            if msg.is_error:
-                return Markup('<div class="small text-danger mb-1">&#10007; %s: %s</div>') % (
-                    msg.tool_name, (msg.content or "")[:300]
-                )
-            return Markup('<div class="small text-muted mb-2">&#10003; %s done</div>') % msg.tool_name
-        return Markup('<div class="alert alert-warning py-2">%s</div>') % (msg.content or "")
