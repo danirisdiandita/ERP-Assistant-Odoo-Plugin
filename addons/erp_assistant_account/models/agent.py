@@ -26,6 +26,7 @@ class ErpAssistantAgent(models.AbstractModel):
                     "additionalProperties": False,
                 },
                 "method": "_tool_search_partners",
+                "access": ("account", "read"),
             },
             {
                 "name": "create_partner",
@@ -45,6 +46,7 @@ class ErpAssistantAgent(models.AbstractModel):
                     "additionalProperties": False,
                 },
                 "method": "_tool_create_partner",
+                "access": ("account", "draft"),
             },
             {
                 "name": "search_products",
@@ -59,6 +61,7 @@ class ErpAssistantAgent(models.AbstractModel):
                     "additionalProperties": False,
                 },
                 "method": "_tool_search_products",
+                "access": ("account", "read"),
             },
             {
                 "name": "create_invoice",
@@ -92,6 +95,7 @@ class ErpAssistantAgent(models.AbstractModel):
                     "additionalProperties": False,
                 },
                 "method": "_tool_create_invoice",
+                "access": ("account", "draft"),
             },
         ]
 
