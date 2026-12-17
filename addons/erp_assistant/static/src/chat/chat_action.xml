@@ -52,7 +52,14 @@
                             <t t-foreach="state.messages" t-as="message" t-key="message.id">
                                 <div t-attf-class="o_erp_assistant_message o_erp_assistant_message_{{ message.role }}">
                                     <i t-if="message.role === 'error'" class="fa fa-exclamation-triangle me-2" aria-hidden="true"/>
-                                    <div class="o_erp_assistant_content" t-esc="message.content"/>
+                                    <div class="o_erp_assistant_content">
+                                        <t t-foreach="toSegments(message.content)" t-as="segment" t-key="segment_index">
+                                            <span t-if="segment.type === 'text'" t-esc="segment.value"/>
+                                            <a t-elif="segment.href.startsWith('/')" t-att-href="segment.href" t-esc="segment.value"/>
+                                            <a t-else="" t-att-href="segment.href" target="_blank" rel="noopener noreferrer"
+                                               t-esc="segment.value"/>
+                                        </t>
+                                    </div>
                                 </div>
                             </t>
                             <div t-if="state.sending" class="o_erp_assistant_message o_erp_assistant_message_assistant">
