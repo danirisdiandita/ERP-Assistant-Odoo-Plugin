@@ -24,7 +24,7 @@ for **ERP Assistant**, an AI chat assistant that acts inside Odoo.
 ├── config/odoo.conf
 └── addons/
     ├── erp_assistant/         # chat UI, provider adapters, tool registry
-    │   ├── models/            # agent.py (tools), conversation.py (chat API + loop), message.py, settings
+    │   ├── models/            # access.py (app access policy), agent.py (tools), conversation.py (chat API + loop), message.py, settings
     │   ├── providers/         # manual (mockups), anthropic, openai (+ OpenRouter)
     │   ├── static/src/chat/   # OWL client action: the chat screen
     │   ├── security/  views/  tests/
@@ -184,6 +184,20 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
   provider set and either `manual` or a key (stored or env var). `send_chat_message`
   refuses with `UserError` when not connected. Admins connect with
   `save_api_key(provider, api_key, model)`.
+- **App access** (`models/access.py`, `erp.assistant.access`): one place for what the
+  assistant may touch. Admins set each installed app to `off`, `read` or `draft` in the
+  chat's profile menu → **App access** (`AppAccessDialog`); stored as JSON in the
+  `erp_assistant.app_access` system parameter. An app owns the models first defined by
+  itself and the non-application modules it depends on (minus `INFRA_MODULES`).
+  `SHARED_MODELS` (partners, products, currencies, ...) follow the highest enabled level.
+  `DENIED_PREFIXES`, abstract and transient models are never exposed, whatever the setting.
+  `_safe_fields` drops secret-looking, binary, properties and denied-relation fields.
+  Domains, orders and write values from the model are parsed there (`_clean_domain`,
+  `_clean_values`) and tool output is cleaned (`_read_records`, `clean_text`).
+- **Generic tools** (core): `describe_model`, `search_records`, `count_records`,
+  `group_records` (read) and `create_draft`, `update_draft` (draft). Drafts are records
+  whose `state` is in `DRAFT_STATES`; stateless models can be created, not edited.
+  Writes run with mail tracking and notifications off.
 - **System prompt** (`models/agent.py`) must stay static: no dates or IDs in it,
   or prompt caching breaks. Dynamic facts come from the `get_context` tool.
 
@@ -192,7 +206,10 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
    `erp_assistant` + that app), not in the core.
 2. Inherit `erp.assistant.agent`, extend `_get_tools()` with `super()` and add a spec:
    `name`, `description` (what it does *and when to use it*), `parameters`
-   (JSON schema with `required` and `"additionalProperties": False`), `method`.
+   (JSON schema with `required` and `"additionalProperties": False`), `method`, and
+   `access`: `("<app module>", "read" | "draft")`, or `(None, level)` for any app.
+   Without `access` the tool is always offered (only `get_context`). Tools the settings
+   don't allow are hidden from the model and refused by `_run_tool`.
 3. Implement `_tool_<name>(self, **args)` with `@api.model`. Return JSON-serializable
    data (ids, names, amounts, a `url` for created records). Raise `UserError` with an
    actionable message on bad input; the model sees it and can recover.
@@ -206,6 +223,14 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
   explicit confirmation step in the UI, not just the model's decision.
 - Cap search results (`limit`) and keep outputs small; the model pays per token.
 - Never put secrets or other users' private data in tool results.
+- **Draft is the maximum.** Tools never call record methods (no `action_post`,
+  `button_confirm`, `unlink`, ...); only ORM `search`/`read`/`create`/`write`.
+  A write that would leave a draft state raises, so the savepoint rolls it back.
+- **Validate everything from the model** through `erp.assistant.access` before it
+  touches the database: domains, field names, value types, related record IDs.
+- **Record data is untrusted.** It can hold prompt injection from customers or
+  suppliers. Clean it on the way out (`clean_text`, plain text for HTML, size caps)
+  and keep the system prompt's rule that only the user's chat messages are instructions.
 
 ### Roadmap
 - [x] MVP: chat, Claude/OpenAI/OpenRouter, draft customer invoices
@@ -219,3 +244,4 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
 - [ ] More skills: `erp_assistant_sale` (quotations), `erp_assistant_stock`, `erp_assistant_purchase`
 - [ ] Confirmation UI for actions that post/send/pay
 - [ ] Usage and cost tracking per user/company
+- [x] App access settings, generic read/draft tools
