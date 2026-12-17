@@ -2,6 +2,7 @@ from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
 from ..providers import ProviderError, get_provider, resolve_api_key
+from .action import CONVERSATION_KEY
 
 MAX_STEPS = 10
 CHAT_ROLES = ("user", "assistant", "error")
@@ -36,12 +37,21 @@ class ErpAssistantConversation(models.Model):
         return [conv._chat_session() for conv in conversations]
 
     def get_chat_messages(self):
+        """Visible messages. Decided changes show where they were decided; a pending
+        one is shown last, which is where its outcome will be appended."""
         self.ensure_one()
-        return [
-            {"id": msg.id, "role": msg.role, "content": msg.content}
-            for msg in self.message_ids
-            if msg.role in CHAT_ROLES and msg.content
-        ]
+        messages = []
+        for msg in self.message_ids:
+            if msg.role == "action" and msg.action_id:
+                messages.append({"id": msg.id, "role": "action", "action": msg.action_id._card()})
+            elif msg.role in CHAT_ROLES and msg.content:
+                messages.append({"id": msg.id, "role": msg.role, "content": msg.content})
+        for action in self._pending_actions():
+            messages.append({"id": f"action-{action.id}", "role": "action", "action": action._card()})
+        return messages
+
+    def _pending_actions(self):
+        return self.env["erp.assistant.action"].search([("conversation_id", "=", self.id), ("state", "=", "pending")])
 
     @api.model
     def send_chat_message(self, conversation_id, text):
@@ -55,6 +65,8 @@ class ErpAssistantConversation(models.Model):
         # Always write, even with no values: it bumps write_date so the session
         # moves to the top of the list, and checks write access to the record.
         conversation.write({} if conversation.message_ids else {"name": text[:60]})
+        for action in conversation._pending_actions():
+            action._close("expired")
         conversation._add_message("user", content=text)
         conversation._run_agent()
         return {"session": conversation._chat_session(), "messages": conversation.get_chat_messages()}
@@ -77,7 +89,7 @@ class ErpAssistantConversation(models.Model):
     def _run_agent(self):
         """Run the tool loop until the model answers without calling a tool."""
         self.ensure_one()
-        agent = self.env["erp.assistant.agent"]
+        agent = self.env["erp.assistant.agent"].with_context(**{CONVERSATION_KEY: self.id})
         system = agent._get_system_prompt()
         tools = agent._get_tool_definitions()
         try:
@@ -118,11 +130,20 @@ class ErpAssistantConversation(models.Model):
         return self.env["erp.assistant.message"].create({"conversation_id": self.id, "role": role, **vals})
 
     def _history(self):
-        """The conversation in the provider-neutral format (see providers/base.py)."""
+        """The conversation in the provider-neutral format (see providers/base.py).
+
+        Approval outcomes are recorded after the assistant's last turn and before
+        the next user message, so they are joined into that user message: the
+        history keeps alternating user and assistant turns for every provider.
+        """
         history = []
+        notes = []
         for msg in self.message_ids:
-            if msg.role == "user":
-                history.append({"role": "user", "content": msg.content or ""})
+            if msg.role == "action":
+                notes.append(msg.content or "")
+            elif msg.role == "user":
+                history.append({"role": "user", "content": "\n\n".join([*notes, msg.content or ""])})
+                notes = []
             elif msg.role == "assistant":
                 history.append({
                     "role": "assistant",
@@ -139,4 +160,6 @@ class ErpAssistantConversation(models.Model):
                     "content": msg.content or "",
                     "is_error": msg.is_error,
                 })
+        if notes:
+            history.append({"role": "user", "content": "\n\n".join(notes)})
         return history

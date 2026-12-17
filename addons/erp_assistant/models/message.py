@@ -15,6 +15,7 @@ class ErpAssistantMessage(models.Model):
             ("assistant", "Assistant"),
             ("tool", "Tool result"),
             ("error", "Error"),  # shown to the user, never sent to the model
+            ("action", "Approval"),  # outcome of a proposed change; content is the note for the model
         ],
         required=True,
     )
@@ -25,4 +26,5 @@ class ErpAssistantMessage(models.Model):
     is_error = fields.Boolean()
     provider = fields.Char()
     model = fields.Char()
+    action_id = fields.Many2one("erp.assistant.action", ondelete="cascade")
     raw = fields.Json(help="Provider-native assistant content, replayed unchanged to the same provider.")

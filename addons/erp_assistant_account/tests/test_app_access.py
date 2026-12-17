@@ -4,7 +4,7 @@ from odoo import Command
 from odoo.tests import new_test_user, tagged
 
 from odoo.addons.account.tests.common import AccountTestInvoicingCommon
-from odoo.addons.erp_assistant.tests.common import fake_provider, text_turn, tool_turn
+from odoo.addons.erp_assistant.tests.common import chat_agent, fake_provider, run_tool, text_turn, tool_turn
 
 READ_TOOLS = {"get_context", "describe_model", "search_records", "count_records", "group_records"}
 DRAFT_TOOLS = {"create_draft", "update_draft"}
@@ -15,21 +15,32 @@ class TestAppAccess(AccountTestInvoicingCommon):
     @classmethod
     def setUpClass(cls, chart_template_ref=None):
         super().setUpClass(chart_template_ref=chart_template_ref)
-        cls.agent = cls.env["erp.assistant.agent"]
         cls.posted = cls.init_invoice("out_invoice", products=cls.product_a, post=True)
         cls.draft = cls.init_invoice("out_invoice", products=cls.product_a)
+
+    def setUp(self):
+        super().setUp()
+        self.agent = chat_agent(self.env)
 
     def set_access(self, level):
         mapping = {} if level == "off" else {"account": level}
         self.env["ir.config_parameter"].set_param("erp_assistant.app_access", json.dumps(mapping))
 
     def run_tool(self, name, agent=None, **arguments):
-        result, is_error = (self.agent if agent is None else agent)._run_tool(name, arguments)
+        result, is_error = run_tool(self.agent if agent is None else agent, name, arguments)
         self.assertFalse(is_error, result)
         return json.loads(result)
 
+    def run_approved(self, name, **arguments):
+        """Propose a write, approve it, and return the written record's result."""
+        proposal = self.run_tool(name, **arguments)
+        self.assertEqual(proposal["status"], "awaiting_approval")
+        card = self.env["erp.assistant.action"].decide_action(proposal["action_id"], True)
+        self.assertEqual(card["state"], "done", card["error"])
+        return card["result"]
+
     def assert_refused(self, name, agent=None, **arguments):
-        result, is_error = (self.agent if agent is None else agent)._run_tool(name, arguments)
+        result, is_error = run_tool(self.agent if agent is None else agent, name, arguments)
         self.assertTrue(is_error, f"{name} {arguments} was not refused: {result}")
         return result
 
@@ -179,14 +190,17 @@ class TestAppAccess(AccountTestInvoicingCommon):
             "search_records", agent=agent, model="account.move", domain=[["id", "=", self.draft.id]]
         )
         self.assert_refused(
-            "create_draft", agent=agent, model="account.account", values={"name": "Hack", "code": "999999"}
+            "create_draft",
+            agent=chat_agent(self.env(user=billing)),
+            model="account.account",
+            values={"name": "Hack", "code": "999999"},
         )
 
     # ------------------------------------------------------------------- draft
 
     def test_create_draft_invoice_with_lines(self):
         self.set_access("draft")
-        result = self.run_tool(
+        result = self.run_approved(
             "create_draft",
             model="account.move",
             values=self.invoice_values(
@@ -239,11 +253,11 @@ class TestAppAccess(AccountTestInvoicingCommon):
 
     def test_update_draft_only_on_drafts(self):
         self.set_access("draft")
-        self.run_tool(
+        self.run_approved(
             "update_draft", model="account.move", record_id=self.draft.id, values={"ref": "Updated"}
         )
         self.assertEqual(self.draft.ref, "Updated")
-        self.run_tool(
+        self.run_approved(
             "update_draft",
             model="account.move",
             record_id=self.draft.id,
@@ -268,7 +282,7 @@ class TestAppAccess(AccountTestInvoicingCommon):
 
     def test_stateless_partner_create_but_no_update(self):
         self.set_access("draft")
-        result = self.run_tool(
+        result = self.run_approved(
             "create_draft", model="res.partner", values={"name": "New Customer", "is_company": True}
         )
         partner = self.env["res.partner"].browse(result["id"])
@@ -282,7 +296,7 @@ class TestAppAccess(AccountTestInvoicingCommon):
 
     def test_writes_post_no_chatter(self):
         self.set_access("draft")
-        result = self.run_tool("create_draft", model="account.move", values=self.invoice_values())
+        result = self.run_approved("create_draft", model="account.move", values=self.invoice_values())
         move = self.env["account.move"].browse(result["id"])
         self.assertFalse(move.message_ids)
         self.assertFalse(move.message_follower_ids)

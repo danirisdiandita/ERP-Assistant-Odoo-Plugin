@@ -1,3 +1,4 @@
 id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
 access_erp_assistant_conversation_user,erp.assistant.conversation user,model_erp_assistant_conversation,base.group_user,1,1,1,1
 access_erp_assistant_message_user,erp.assistant.message user,model_erp_assistant_message,base.group_user,1,0,1,0
+access_erp_assistant_action_user,erp.assistant.action user,model_erp_assistant_action,base.group_user,1,1,1,0

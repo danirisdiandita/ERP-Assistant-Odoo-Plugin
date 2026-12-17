@@ -1,6 +1,9 @@
 from odoo.exceptions import AccessError, UserError
 from odoo.tests import TransactionCase, new_test_user, tagged
 
+from odoo.addons.erp_assistant.providers.anthropic_provider import to_anthropic_messages
+from odoo.addons.erp_assistant.providers.openai_provider import to_openai_messages
+
 from .common import fake_provider, text_turn, tool_turn
 
 
@@ -63,3 +66,22 @@ class TestChatApi(TransactionCase):
         foreign = self.Conversation.with_user(self.other).create({})
         with self.assertRaises(AccessError):
             self.Conversation.send_chat_message(foreign.id, "Hi")
+
+    def test_history_joins_approval_notes_into_the_next_user_turn(self):
+        conversation = self.Conversation.create({})
+        conversation._add_message("user", content="Make a draft")
+        conversation._add_message("assistant", content="Approve it below.", provider="anthropic", raw=None)
+        conversation._add_message("action", content="[Approval] The user cancelled: X. Nothing was changed.")
+        conversation._add_message("user", content="Why not?")
+        history = conversation._history()
+        self.assertEqual([m["role"] for m in history], ["user", "assistant", "user"])
+        self.assertEqual(
+            history[-1]["content"], "[Approval] The user cancelled: X. Nothing was changed.\n\nWhy not?"
+        )
+        self.assertEqual(
+            [m["role"] for m in to_anthropic_messages(history)], ["user", "assistant", "user"]
+        )
+        self.assertEqual(
+            [m["role"] for m in to_openai_messages("sys", history)], ["system", "user", "assistant", "user"]
+        )
+        self.assertNotIn("action", [m["role"] for m in conversation.get_chat_messages()])

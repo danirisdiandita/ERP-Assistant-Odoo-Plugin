@@ -1,5 +1,7 @@
-from odoo import Command, api, fields, models
+from odoo import api, models
 from odoo.exceptions import UserError
+
+from odoo.addons.erp_assistant.models.agent import PROPOSAL_DESCRIPTION, PROPOSAL_PARAMS
 
 MAX_RESULTS = 20
 
@@ -31,9 +33,9 @@ class ErpAssistantAgent(models.AbstractModel):
             {
                 "name": "create_partner",
                 "description": (
-                    "Create a new customer. Only use after search_partners found no match "
+                    "Propose creating a new customer. Only use after search_partners found no match "
                     "and the user confirmed the details."
-                ),
+                ) + PROPOSAL_DESCRIPTION,
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -41,8 +43,9 @@ class ErpAssistantAgent(models.AbstractModel):
                         "email": {"type": "string"},
                         "phone": {"type": "string"},
                         "is_company": {"type": "boolean", "description": "True for a company. Default true."},
+                        **PROPOSAL_PARAMS,
                     },
-                    "required": ["name"],
+                    "required": ["name", "summary"],
                     "additionalProperties": False,
                 },
                 "method": "_tool_create_partner",
@@ -66,10 +69,10 @@ class ErpAssistantAgent(models.AbstractModel):
             {
                 "name": "create_invoice",
                 "description": (
-                    "Create a DRAFT customer invoice. Each line needs a product_id (from "
+                    "Propose a DRAFT customer invoice. Each line needs a product_id (from "
                     "search_products) or a description with a price_unit. Without price_unit "
                     "the product's sale price is used. Taxes come from the product."
-                ),
+                ) + PROPOSAL_DESCRIPTION,
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -90,8 +93,9 @@ class ErpAssistantAgent(models.AbstractModel):
                         },
                         "invoice_date": {"type": "string", "description": "YYYY-MM-DD. Leave out to set it on confirmation."},
                         "reference": {"type": "string", "description": "Customer reference, e.g. a PO number"},
+                        **PROPOSAL_PARAMS,
                     },
-                    "required": ["partner_id", "lines"],
+                    "required": ["partner_id", "lines", "summary"],
                     "additionalProperties": False,
                 },
                 "method": "_tool_create_invoice",
@@ -123,14 +127,13 @@ class ErpAssistantAgent(models.AbstractModel):
         ]
 
     @api.model
-    def _tool_create_partner(self, name, email=None, phone=None, is_company=True):
-        partner = self.env["res.partner"].create({
-            "name": name,
-            "email": email or False,
-            "phone": phone or False,
-            "is_company": bool(is_company),
-        })
-        return {"id": partner.id, "name": partner.display_name}
+    def _tool_create_partner(self, name, summary, email=None, phone=None, is_company=True, **labels):
+        values = {"name": name, "is_company": bool(is_company)}
+        if email:
+            values["email"] = email
+        if phone:
+            values["phone"] = phone
+        return self.env["erp.assistant.action"]._propose("create", "res.partner", values, summary, **labels)
 
     @api.model
     def _tool_search_products(self, query, limit=10):
@@ -150,15 +153,15 @@ class ErpAssistantAgent(models.AbstractModel):
         ]
 
     @api.model
-    def _tool_create_invoice(self, partner_id, lines, invoice_date=None, reference=None):
+    def _tool_create_invoice(self, partner_id, lines, summary, invoice_date=None, reference=None, **labels):
         partner = self.env["res.partner"].browse(int(partner_id)).exists()
         if not partner:
             raise UserError(f"No customer with ID {partner_id}. Use search_partners first.")
         if not lines:
             raise UserError("An invoice needs at least one line.")
-        line_commands = []
+        line_values = []
         for index, line in enumerate(lines, start=1):
-            vals = {"quantity": float(line.get("quantity") or 1)}
+            vals = {}
             if line.get("product_id"):
                 product = self.env["product.product"].browse(int(line["product_id"])).exists()
                 if not product:
@@ -170,28 +173,13 @@ class ErpAssistantAgent(models.AbstractModel):
                 raise UserError(f"Line {index}: a line without a product needs a price_unit.")
             if line.get("description"):
                 vals["name"] = line["description"]
+            vals["quantity"] = float(line.get("quantity") or 1)
             if line.get("price_unit") is not None:
                 vals["price_unit"] = float(line["price_unit"])
-            line_commands.append(Command.create(vals))
-
-        move = self.env["account.move"].create({
-            "move_type": "out_invoice",
-            "partner_id": partner.id,
-            "invoice_date": fields.Date.to_date(invoice_date) if invoice_date else False,
-            "ref": reference or False,
-            "invoice_line_ids": line_commands,
-        })
-        return {
-            "id": move.id,
-            "state": move.state,
-            "customer": partner.display_name,
-            "currency": move.currency_id.name,
-            "amount_untaxed": move.amount_untaxed,
-            "amount_tax": move.amount_tax,
-            "amount_total": move.amount_total,
-            "lines": [
-                {"description": l.name, "quantity": l.quantity, "price_unit": l.price_unit, "subtotal": l.price_subtotal}
-                for l in move.invoice_line_ids
-            ],
-            "url": f"/web#id={move.id}&model=account.move&view_type=form",
-        }
+            line_values.append(vals)
+        values = {"move_type": "out_invoice", "partner_id": partner.id, "invoice_line_ids": line_values}
+        if invoice_date:
+            values["invoice_date"] = invoice_date
+        if reference:
+            values["ref"] = reference
+        return self.env["erp.assistant.action"]._propose("create", "account.move", values, summary, **labels)

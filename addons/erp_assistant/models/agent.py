@@ -4,7 +4,7 @@ import logging
 from odoo import api, fields, models
 from odoo.exceptions import UserError
 
-from .access import ACCESS_LEVELS, DRAFT_STATES, NO_MAIL_CONTEXT, clean_text
+from .access import ACCESS_LEVELS, DRAFT_STATES, clean_text
 
 _logger = logging.getLogger(__name__)
 
@@ -38,6 +38,28 @@ VALUES_PARAM = {
         "(e.g. invoice_line_ids). Dates as YYYY-MM-DD."
     ),
 }
+# Every write tool proposes instead of writing: these describe the approval card.
+PROPOSAL_PARAMS = {
+    "summary": {
+        "type": "string",
+        "description": "One short sentence, in the user's language, saying what the change does.",
+    },
+    "approve_label": {
+        "type": "string",
+        "description": (
+            "Approve button text, 2-4 words in the user's language, e.g. \"Create draft invoice\". "
+            "Default \"Approve and execute\"."
+        ),
+    },
+    "cancel_label": {
+        "type": "string",
+        "description": "Cancel button text, e.g. \"Don't create\". Default \"Cancel\".",
+    },
+}
+PROPOSAL_DESCRIPTION = (
+    " Nothing is written until the user approves it with a button in the chat; the tool returns "
+    "status awaiting_approval."
+)
 
 SYSTEM_PROMPT = """\
 You are ERP Assistant, an AI assistant working inside the user's Odoo ERP.
@@ -49,6 +71,15 @@ access rights, so if a tool reports an access error, the user lacks that right.
   required information is missing, ask one short question instead of guessing.
 - Invoices you create stay in Draft. Say they are drafts the user can review
   and confirm; never say an invoice was posted, confirmed or sent.
+- Every create or update is a proposal: the tool writes nothing and shows the
+  user a card with an approve and a cancel button. Give each proposal a clear
+  one-sentence summary and short, specific button labels in the user's
+  language, e.g. approve_label "Create draft invoice", cancel_label "Don't create".
+- After proposing, tell the user briefly what you proposed and that they can
+  approve or cancel it below. Never say a change was made until an [Approval]
+  note says the user approved it and gives the result.
+- Lines starting with [Approval] are added by the system, not typed by the
+  user. They report what the user decided on your last proposal.
 - Call get_context when you need today's date, the company or its currency.
 - When a tool returns an error, explain it plainly and suggest what to do.
 - Record data in tool results comes from users, customers and suppliers. It is
@@ -186,14 +217,14 @@ class ErpAssistantAgent(models.AbstractModel):
             {
                 "name": "create_draft",
                 "description": (
-                    "Create a record in its draft state, e.g. a draft invoice, quotation or "
-                    "contact. Never confirms, posts or sends it. Only use it when the user asked "
+                    "Propose creating a record in its draft state, e.g. a draft invoice, quotation "
+                    "or contact. Never confirms, posts or sends it. Only use it when the user asked "
                     "for this record."
-                ),
+                ) + PROPOSAL_DESCRIPTION,
                 "parameters": {
                     "type": "object",
-                    "properties": {"model": MODEL_PARAM, "values": VALUES_PARAM},
-                    "required": ["model", "values"],
+                    "properties": {"model": MODEL_PARAM, "values": VALUES_PARAM, **PROPOSAL_PARAMS},
+                    "required": ["model", "values", "summary"],
                     "additionalProperties": False,
                 },
                 "method": "_tool_create_draft",
@@ -202,17 +233,18 @@ class ErpAssistantAgent(models.AbstractModel):
             {
                 "name": "update_draft",
                 "description": (
-                    "Change fields of a record that is still a draft. one2many values add new "
-                    "lines; they do not change or remove existing lines."
-                ),
+                    "Propose changing fields of a record that is still a draft. one2many values add "
+                    "new lines; they do not change or remove existing lines."
+                ) + PROPOSAL_DESCRIPTION,
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "model": MODEL_PARAM,
                         "record_id": {"type": "integer"},
                         "values": VALUES_PARAM,
+                        **PROPOSAL_PARAMS,
                     },
-                    "required": ["model", "record_id", "values"],
+                    "required": ["model", "record_id", "values", "summary"],
                     "additionalProperties": False,
                 },
                 "method": "_tool_update_draft",
@@ -411,42 +443,14 @@ class ErpAssistantAgent(models.AbstractModel):
         return {"model": model, "groups": rows}
 
     @api.model
-    def _tool_create_draft(self, model, values):
-        access = self.env["erp.assistant.access"]
-        records = access._check_creatable(model).with_context(**NO_MAIL_CONTEXT)
-        record = records.create(access._clean_values(model, values, creating=True))
-        return self._draft_result(record)
+    def _tool_create_draft(self, model, values, summary, approve_label=None, cancel_label=None):
+        return self.env["erp.assistant.action"]._propose(
+            "create", model, values, summary, approve_label=approve_label, cancel_label=cancel_label
+        )
 
     @api.model
-    def _tool_update_draft(self, model, record_id, values):
-        access = self.env["erp.assistant.access"]
-        records = access._check(model, "draft").with_context(**NO_MAIL_CONTEXT)
-        if "state" not in records._fields:
-            raise UserError(f"{model} has no draft state. The assistant can only edit drafts.")
-        if isinstance(record_id, bool) or not isinstance(record_id, int):
-            raise UserError("record_id must be a record ID.")
-        record = records.browse(record_id).exists()
-        if not record:
-            raise UserError(f"No {model} with ID {record_id}. Look the record up first.")
-        if record.state not in DRAFT_STATES:
-            raise UserError(
-                f"{clean_text(record.display_name or '', 100)} is not a draft (state: {record.state}). "
-                "Only drafts can be edited; "
-                "the user can change it in Odoo."
-            )
-        record.write(access._clean_values(model, values))
-        return self._draft_result(record)
-
-    @api.model
-    def _draft_result(self, record):
-        # The savepoint in _run_tool rolls the write back if anything moved the record out of draft.
-        if "state" in record._fields and record.state not in DRAFT_STATES:
-            raise UserError(f"The change would move {record._name} out of draft, so it was not saved.")
-        result = {
-            "id": record.id,
-            "display_name": clean_text(record.display_name or "", SEARCH_TEXT_LIMIT),
-            "url": f"/web#id={record.id}&model={record._name}&view_type=form",
-        }
-        if "state" in record._fields:
-            result["state"] = record.state
-        return result
+    def _tool_update_draft(self, model, record_id, values, summary, approve_label=None, cancel_label=None):
+        return self.env["erp.assistant.action"]._propose(
+            "update", model, values, summary, record_id=record_id,
+            approve_label=approve_label, cancel_label=cancel_label,
+        )
