@@ -196,9 +196,12 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
 - **Settings page** (`static/src/settings/`, client action `erp_assistant.settings`,
   `settings_page_action`): the one place to configure the assistant, opened from the
   chat's profile menu → **Settings**, Configuration → Settings, or the button in
-  Odoo's Settings → ERP Assistant. Three sections: AI provider (tabs from
-  `PROVIDER_TABS`), who can use it, and app access. The page snapshots each part on
-  load; Save sends only the parts that changed to
+  Odoo's Settings → ERP Assistant. A sidebar like the chat's (`SECTIONS`) switches
+  between **AI provider** (tabs from `PROVIDER_TABS`, plus who can use it) and **App
+  access**, marks a section with unsaved changes, and has a Back button (to the
+  previous screen, else the chat). Edits in both sections are kept until saved. The
+  chat saves its open session and draft with `getLocalState`, so coming back reopens
+  them. The page snapshots each part on load; Save sends only the parts that changed to
   `erp.assistant.connection.save_settings({connection?, audience?, app_access?})`,
   which validates everything before writing, in one transaction. Leaving with unsaved
   changes asks Save / Discard (`useSetupAction` `beforeLeave`). No provider

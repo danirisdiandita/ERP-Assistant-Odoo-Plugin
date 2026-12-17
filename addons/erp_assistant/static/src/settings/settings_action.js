@@ -7,7 +7,6 @@ import { RPCError } from "@web/core/network/rpc_service";
 import { MultiRecordSelector } from "@web/core/record_selectors/multi_record_selector";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
-import { Layout } from "@web/search/layout";
 import { standardActionServiceProps } from "@web/webclient/actions/action_service";
 import { useSetupAction } from "@web/webclient/actions/action_hook";
 
@@ -56,6 +55,12 @@ export const AUDIENCES = [
     { id: "members", label: _lt("Selected people") },
 ];
 
+// The sidebar's pages, and the parts of the saved settings each one edits.
+export const SECTIONS = [
+    { id: "provider", label: _lt("AI provider"), icon: "fa-plug", parts: ["connection", "audience"] },
+    { id: "apps", label: _lt("App access"), icon: "fa-th-large", parts: ["app_access"] },
+];
+
 export const LEVELS = [
     { id: "off", label: _lt("Off"), buttonClass: "btn-outline-secondary" },
     { id: "read", label: _lt("Read"), buttonClass: "btn-outline-primary" },
@@ -65,12 +70,13 @@ export const LEVELS = [
 /**
  * ERP Assistant settings: AI provider, who can use it, and app access, saved together.
  *
- * The page keeps a snapshot of each part as loaded; Save sends only the parts that
- * differ from it, and leaving with unsaved parts asks first.
+ * The sidebar switches between sections; edits in both are kept until saved. The page
+ * keeps a snapshot of each part as loaded; Save sends only the parts that differ from
+ * it, and leaving with unsaved parts asks first.
  */
 export class SettingsAction extends Component {
     static template = "erp_assistant.SettingsAction";
-    static components = { Layout, MultiRecordSelector };
+    static components = { MultiRecordSelector };
     static props = { ...standardActionServiceProps };
 
     setup() {
@@ -78,11 +84,20 @@ export class SettingsAction extends Component {
         this.notification = useService("notification");
         this.dialog = useService("dialog");
         this.user = useService("user");
+        this.action = useService("action");
+        this.sections = SECTIONS;
         this.tabs = PROVIDER_TABS;
         this.audiences = AUDIENCES;
         this.levels = LEVELS;
         this.userDomain = [["share", "=", false]];
-        this.state = useState({ settings: null, apps: [], form: null, saving: false, error: "" });
+        this.state = useState({
+            section: SECTIONS[0].id,
+            settings: null,
+            apps: [],
+            form: null,
+            saving: false,
+            error: "",
+        });
         onWillStart(() => this.load());
         useSetupAction({ beforeLeave: () => this.confirmLeave() });
     }
@@ -115,8 +130,21 @@ export class SettingsAction extends Component {
         this.saved = this.serialize(this.parts());
     }
 
-    get display() {
-        return { controlPanel: {} };
+    get section() {
+        return SECTIONS.find((section) => section.id === this.state.section);
+    }
+
+    isSectionDirty(section) {
+        const changes = this.changes();
+        return section.parts.some((part) => part in changes);
+    }
+
+    goBack() {
+        if (this.env.config.breadcrumbs.length > 1) {
+            this.env.config.historyBack();
+        } else {
+            this.action.doAction("erp_assistant.conversation_action_chat", { clearBreadcrumbs: true });
+        }
     }
 
     get tab() {
