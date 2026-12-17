@@ -21,9 +21,12 @@ services:
       - db
     ports:
       - "127.0.0.1:8069:8069"
+    environment:
+      ODOO_RC: /mnt/repo/config/odoo.conf
     volumes:
-      - ./config:/etc/odoo
-      - ./addons:/mnt/extra-addons
+      # Mount the repo root, not its subfolders. Git commands such as rebase can
+      # delete and recreate a subfolder, leaving its bind mount on the old, empty one.
+      - .:/mnt/repo
       - odoo-data:/var/lib/odoo
     # --dev=all: auto-reload Python, re-read XML/assets without restart
     command: ["odoo", "--dev=all"]
