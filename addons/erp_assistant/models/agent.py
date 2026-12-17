@@ -18,8 +18,9 @@ access rights, so if a tool reports an access error, the user lacks that right.
   and confirm; never say an invoice was posted, confirmed or sent.
 - Call get_context when you need today's date, the company or its currency.
 - When a tool returns an error, explain it plainly and suggest what to do.
-- Reply briefly, in the user's language. Give links from tool results as plain
-  URLs, not Markdown links.
+- Reply briefly, in the user's language, as plain text: no Markdown formatting
+  (no **, no # headings, no tables, no Markdown links). When listing things, use
+  simple "-" lists. Give links from tool results as plain URLs on their own.
 """
 
 

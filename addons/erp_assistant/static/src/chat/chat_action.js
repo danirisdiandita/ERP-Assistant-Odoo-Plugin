@@ -6,6 +6,7 @@ import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
 import { standardActionServiceProps } from "@web/webclient/actions/action_service";
 import { ConnectAIDialog } from "./connect_ai_dialog";
+import { toSegments } from "./segments";
 
 const MODEL = "erp.assistant.conversation";
 const MAX_COMPOSER_HEIGHT = 200;
@@ -13,6 +14,8 @@ const MAX_COMPOSER_HEIGHT = 200;
 export class ChatAction extends Component {
     static template = "erp_assistant.ChatAction";
     static props = { ...standardActionServiceProps };
+
+    toSegments = toSegments;
 
     setup() {
         this.orm = useService("orm");
