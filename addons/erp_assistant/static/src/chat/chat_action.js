@@ -8,6 +8,7 @@ import { DropdownItem } from "@web/core/dropdown/dropdown_item";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
 import { standardActionServiceProps } from "@web/webclient/actions/action_service";
+import { AppAccessDialog } from "./app_access_dialog";
 import { ConnectAIDialog } from "./connect_ai_dialog";
 import { toSegments } from "./segments";
 
@@ -31,6 +32,8 @@ export class ChatAction extends Component {
             messages: [],
             draft: "",
             sending: false,
+            // {id, approved} of the approval card being decided, or null.
+            deciding: null,
             connection: null,
         });
         this.threadRef = useRef("thread");
@@ -102,6 +105,11 @@ export class ChatAction extends Component {
         });
     }
 
+    async openAppAccess() {
+        const apps = await this.orm.call("erp.assistant.access", "get_app_access", []);
+        this.dialog.add(AppAccessDialog, { apps });
+    }
+
     newChat() {
         this.state.activeId = false;
         this.state.messages = [];
@@ -115,6 +123,26 @@ export class ChatAction extends Component {
         }
         this.state.activeId = id;
         this.state.messages = await this.orm.call(MODEL, "get_chat_messages", [[id]]);
+    }
+
+    async decide(action, approved) {
+        if (this.state.deciding) {
+            return;
+        }
+        const sessionId = this.state.activeId;
+        this.state.deciding = { id: action.id, approved };
+        try {
+            await this.orm.call("erp.assistant.action", "decide_action", [action.id, approved]);
+        } finally {
+            this.state.deciding = null;
+        }
+        if (sessionId === this.state.activeId) {
+            this.state.messages = await this.orm.call(MODEL, "get_chat_messages", [[sessionId]]);
+        }
+    }
+
+    isDeciding(action, approved) {
+        return this.state.deciding?.id === action.id && this.state.deciding.approved === approved;
     }
 
     deleteSession(session) {

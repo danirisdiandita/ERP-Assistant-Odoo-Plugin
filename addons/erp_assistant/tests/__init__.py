@@ -1,3 +1,4 @@
+from . import test_access
 from . import test_agent
 from . import test_providers
 from . import test_manual_provider

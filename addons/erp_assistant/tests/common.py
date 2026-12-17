@@ -1,7 +1,10 @@
 from contextlib import contextmanager
 from unittest.mock import patch
 
+from odoo.addons.erp_assistant.models.action import CONVERSATION_KEY
 from odoo.addons.erp_assistant.providers import ProviderTurn, ToolCall
+
+WRITE_TOOLS = frozenset({"create_draft", "update_draft", "create_partner", "create_invoice"})
 
 
 class FakeProvider:
@@ -39,3 +42,16 @@ def fake_provider(env, turns):
     provider = FakeProvider(turns)
     with patch.object(type(env["erp.assistant.conversation"]), "_get_provider", lambda self: provider):
         yield provider
+
+
+def chat_agent(env):
+    """The agent as it runs inside a new chat of ``env.user``, where write tools can propose."""
+    conversation = env["erp.assistant.conversation"].create({})
+    return env["erp.assistant.agent"].with_context(**{CONVERSATION_KEY: conversation.id})
+
+
+def run_tool(agent, name, arguments):
+    """``agent._run_tool``, adding a summary to write tools that lack one."""
+    if name in WRITE_TOOLS:
+        arguments = {"summary": "Test change", **arguments}
+    return agent._run_tool(name, arguments)

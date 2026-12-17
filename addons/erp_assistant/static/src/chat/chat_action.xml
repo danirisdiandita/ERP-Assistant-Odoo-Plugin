@@ -40,6 +40,10 @@
                             <t t-else="">AI provider and model</t>
                         </div>
                     </DropdownItem>
+                    <DropdownItem t-if="state.connection.can_configure" onSelected="() => this.openAppAccess()">
+                        <i class="fa fa-th-large me-2" aria-hidden="true"/>App access
+                        <div class="o_erp_assistant_menu_hint">Apps the assistant may read or draft in</div>
+                    </DropdownItem>
                     <div t-else="" class="dropdown-item-text text-muted o_erp_assistant_menu_hint">
                         AI settings are managed by your administrator.
                     </div>
@@ -65,7 +69,12 @@
                     <div class="o_erp_assistant_thread" t-ref="thread">
                         <div class="o_erp_assistant_column">
                             <t t-foreach="state.messages" t-as="message" t-key="message.id">
-                                <div t-attf-class="o_erp_assistant_message o_erp_assistant_message_{{ message.role }}">
+                                <t t-if="message.role === 'action'">
+                                    <t t-call="erp_assistant.ChatAction.Action">
+                                        <t t-set="action" t-value="message.action"/>
+                                    </t>
+                                </t>
+                                <div t-else="" t-attf-class="o_erp_assistant_message o_erp_assistant_message_{{ message.role }}">
                                     <i t-if="message.role === 'error'" class="fa fa-exclamation-triangle me-2" aria-hidden="true"/>
                                     <div class="o_erp_assistant_content">
                                         <t t-foreach="toSegments(message.content)" t-as="segment" t-key="segment_index">
@@ -90,6 +99,46 @@
                     </div>
                 </t>
             </main>
+        </div>
+    </t>
+
+    <t t-name="erp_assistant.ChatAction.Action">
+        <div t-attf-class="o_erp_assistant_action o_erp_assistant_action_{{ action.state }}">
+            <div class="o_erp_assistant_action_title" t-esc="action.summary"/>
+            <table t-if="action.preview.length" class="o_erp_assistant_action_preview">
+                <tr t-foreach="action.preview" t-as="row" t-key="row_index">
+                    <th t-esc="row.label"/>
+                    <td t-esc="row.value"/>
+                </tr>
+            </table>
+            <div t-if="action.state === 'pending'" class="o_erp_assistant_action_buttons">
+                <button type="button" class="btn btn-primary" t-att-disabled="state.deciding or state.sending"
+                        t-on-click="() => this.decide(action, true)">
+                    <i t-if="isDeciding(action, true)" class="fa fa-circle-o-notch fa-spin me-2" aria-hidden="true"/>
+                    <t t-esc="action.approve_label"/>
+                </button>
+                <button type="button" class="btn btn-secondary" t-att-disabled="state.deciding or state.sending"
+                        t-on-click="() => this.decide(action, false)">
+                    <i t-if="isDeciding(action, false)" class="fa fa-circle-o-notch fa-spin me-2" aria-hidden="true"/>
+                    <t t-esc="action.cancel_label"/>
+                </button>
+            </div>
+            <div t-elif="action.state === 'done'" class="o_erp_assistant_action_outcome text-success">
+                <i class="fa fa-check-circle me-2" aria-hidden="true"/>
+                <span t-if="action.operation === 'update'">Updated</span>
+                <span t-else="">Created</span>
+                <a class="ms-1" t-att-href="action.result.url" t-esc="action.result.display_name"/>
+            </div>
+            <div t-elif="action.state === 'cancelled'" class="o_erp_assistant_action_outcome text-muted">
+                <i class="fa fa-ban me-2" aria-hidden="true"/>Cancelled
+            </div>
+            <div t-elif="action.state === 'expired'" class="o_erp_assistant_action_outcome text-muted">
+                <i class="fa fa-clock-o me-2" aria-hidden="true"/>Expired, ask again
+            </div>
+            <div t-elif="action.state === 'failed'" class="o_erp_assistant_action_outcome text-danger">
+                <i class="fa fa-exclamation-circle me-2" aria-hidden="true"/>
+                <span t-esc="action.error"/>
+            </div>
         </div>
     </t>
 
