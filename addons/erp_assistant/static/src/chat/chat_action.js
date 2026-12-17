@@ -8,6 +8,7 @@ import { DropdownItem } from "@web/core/dropdown/dropdown_item";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
 import { standardActionServiceProps } from "@web/webclient/actions/action_service";
+import { useSetupAction } from "@web/webclient/actions/action_hook";
 import { toSegments } from "./segments";
 
 const MODEL = "erp.assistant.conversation";
@@ -76,7 +77,9 @@ export class ChatAction extends Component {
             { icon: "fa-cube", text: _t("Show products with their prices") },
         ];
 
-        onWillStart(() => Promise.all([this.loadMoreSessions(), this.loadConnection()]));
+        // Coming back (from Settings, say), reopen the chat and draft that were open.
+        useSetupAction({ getLocalState: () => ({ activeId: this.state.activeId, draft: this.state.draft }) });
+        onWillStart(() => Promise.all([this.loadMoreSessions(), this.loadConnection(), this.restore(this.props.state)]));
         useEffect(
             (end) => {
                 if (!end) {
@@ -158,6 +161,19 @@ export class ChatAction extends Component {
             this.state.hasMoreSessions = page.has_more;
         } finally {
             this.state.loadingSessions = false;
+        }
+    }
+
+    async restore(saved) {
+        this.state.draft = saved?.draft || "";
+        if (saved?.activeId) {
+            try {
+                await this.openSession(saved.activeId);
+            } catch {
+                // Deleted meanwhile (in another tab): start on a new chat instead.
+                this.state.activeId = false;
+                this.state.messages = [];
+            }
         }
     }
 

@@ -1,11 +1,86 @@
 .o_erp_assistant_settings {
+    // The web client lays every .o_action out as a column with a more specific selector.
+    flex-direction: row !important;
     background-color: $o-view-background-color;
+    color: $o-main-text-color;
+
+    .o_erp_assistant_settings_sidebar {
+        display: flex;
+        flex-direction: column;
+        flex: 0 0 260px;
+        padding: 0.75rem 0.5rem;
+        background-color: $o-gray-100;
+        border-right: 1px solid $border-color;
+    }
+
+    .o_erp_assistant_settings_brand {
+        padding: 1rem 0.75rem 0.5rem;
+        font-size: 1.1rem;
+        font-weight: 600;
+    }
+
+    .o_erp_assistant_settings_row {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+        width: 100%;
+        padding: 0.5rem 0.75rem;
+        border: 0;
+        border-radius: 0.6rem;
+        background: transparent;
+        color: inherit;
+        text-align: left;
+
+        &:hover {
+            background-color: $o-gray-200;
+        }
+
+        &.active {
+            background-color: $o-gray-300;
+            font-weight: 500;
+        }
+    }
+
+    .o_erp_assistant_settings_back {
+        color: $o-gray-700;
+    }
+
+    .o_erp_assistant_settings_dirty {
+        width: 0.5rem;
+        height: 0.5rem;
+        border-radius: 50%;
+        background-color: $warning;
+    }
+
+    .o_erp_assistant_settings_main {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow-y: auto;
+    }
 
     .o_erp_assistant_settings_page {
-        width: 100%;
         max-width: 760px;
         margin: 0 auto;
         padding: 1.5rem 1.5rem 3rem;
+    }
+
+    .o_erp_assistant_settings_header {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        padding: 0.75rem 0;
+        background-color: $o-view-background-color;
+        border-bottom: 1px solid $o-gray-200;
+
+        h1 {
+            margin: 0;
+            font-size: 1.5rem;
+            font-weight: 600;
+        }
     }
 
     .o_erp_assistant_settings_section {
