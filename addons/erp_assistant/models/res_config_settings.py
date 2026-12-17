@@ -1,13 +1,17 @@
 from odoo import fields, models
 
-from ..providers import PROVIDERS
+from ..providers import DEFAULT_PROVIDER, PROVIDERS
 
 
 class ResConfigSettings(models.TransientModel):
     _inherit = "res.config.settings"
 
     erp_assistant_provider = fields.Selection(
-        PROVIDERS, string="AI Provider", default="anthropic", config_parameter="erp_assistant.provider"
+        PROVIDERS,
+        string="AI Provider",
+        default=DEFAULT_PROVIDER,
+        config_parameter="erp_assistant.provider",
+        help="Mockup replies answer with fixed sample text and need no API key.",
     )
     erp_assistant_model = fields.Char(
         string="AI Model",

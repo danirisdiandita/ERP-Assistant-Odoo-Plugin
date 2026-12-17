@@ -6,7 +6,7 @@ from markupsafe import Markup, escape
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
-from ..providers import ProviderError, get_provider
+from ..providers import DEFAULT_PROVIDER, ProviderError, get_provider
 
 MAX_STEPS = 10
 _URL_RE = re.compile(r"(https?://[^\s<)\]]+|/web#[^\s<)\]]+)")
@@ -52,7 +52,7 @@ class ErpAssistantConversation(models.Model):
         # Settings are system parameters, which only admins may read: sudo to
         # fetch them. Keys never leave the server.
         params = self.env["ir.config_parameter"].sudo()
-        name = params.get_param("erp_assistant.provider") or "anthropic"
+        name = params.get_param("erp_assistant.provider") or DEFAULT_PROVIDER
         return get_provider(
             name,
             model=params.get_param("erp_assistant.model") or None,
