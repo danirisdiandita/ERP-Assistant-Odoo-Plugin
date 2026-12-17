@@ -97,12 +97,9 @@
         }
     }
 
-    .o_erp_assistant_user {
-        display: flex;
-        align-items: center;
-        gap: 0.6rem;
+    .o_erp_assistant_user_menu {
         margin-top: 0.5rem;
-        padding: 0.75rem 0.75rem 0.25rem;
+        padding-top: 0.5rem;
         border-top: 1px solid $border-color;
     }
 
@@ -405,5 +402,23 @@
         content: "";
         flex: 1 1 auto;
         border-top: 1px solid $border-color;
+    }
+}
+
+.o_erp_assistant_user_dropdown {
+    min-width: 15rem;
+    padding: 0.35rem;
+    border-radius: 0.75rem;
+    box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.12);
+
+    .dropdown-item {
+        border-radius: 0.5rem;
+        padding: 0.5rem 0.75rem;
+    }
+
+    .o_erp_assistant_menu_hint {
+        font-size: 0.8rem;
+        color: $text-muted;
+        white-space: normal;
     }
 }
