@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <menuitem id="erp_assistant_menu_root" name="ERP Assistant" sequence="10"/>
+    <menuitem id="erp_assistant_menu_records" name="Records"
+              parent="erp_assistant_menu_root" action="my_record_action" sequence="10"/>
+</odoo>

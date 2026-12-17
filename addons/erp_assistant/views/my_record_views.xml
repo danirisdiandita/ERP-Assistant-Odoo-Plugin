@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
     <record id="my_record_view_tree" model="ir.ui.view">
-        <field name="name">my_module.record.tree</field>
-        <field name="model">my_module.record</field>
+        <field name="name">erp_assistant.record.tree</field>
+        <field name="model">erp_assistant.record</field>
         <field name="arch" type="xml">
             <tree>
                 <field name="name"/>
@@ -17,8 +17,8 @@
     </record>
 
     <record id="my_record_view_form" model="ir.ui.view">
-        <field name="name">my_module.record.form</field>
-        <field name="model">my_module.record</field>
+        <field name="name">erp_assistant.record.form</field>
+        <field name="model">erp_assistant.record</field>
         <field name="arch" type="xml">
             <form>
                 <header>
@@ -61,8 +61,8 @@
     </record>
 
     <record id="my_record_view_search" model="ir.ui.view">
-        <field name="name">my_module.record.search</field>
-        <field name="model">my_module.record</field>
+        <field name="name">erp_assistant.record.search</field>
+        <field name="model">erp_assistant.record</field>
         <field name="arch" type="xml">
             <search>
                 <field name="name"/>
@@ -78,7 +78,7 @@
 
     <record id="my_record_action" model="ir.actions.act_window">
         <field name="name">My Records</field>
-        <field name="res_model">my_module.record</field>
+        <field name="res_model">erp_assistant.record</field>
         <field name="view_mode">tree,form</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">Create your first record</p>

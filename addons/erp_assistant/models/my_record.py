@@ -3,7 +3,7 @@ from odoo.exceptions import ValidationError
 
 
 class MyRecord(models.Model):
-    _name = "my_module.record"
+    _name = "erp_assistant.record"
     _description = "My Record"
     _inherit = ["mail.thread", "mail.activity.mixin"]
     _order = "date desc, id desc"
