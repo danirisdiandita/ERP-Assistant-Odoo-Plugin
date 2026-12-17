@@ -32,6 +32,8 @@ export class ChatAction extends Component {
             messages: [],
             draft: "",
             sending: false,
+            // {id, approved} of the approval card being decided, or null.
+            deciding: null,
             connection: null,
         });
         this.threadRef = useRef("thread");
@@ -121,6 +123,26 @@ export class ChatAction extends Component {
         }
         this.state.activeId = id;
         this.state.messages = await this.orm.call(MODEL, "get_chat_messages", [[id]]);
+    }
+
+    async decide(action, approved) {
+        if (this.state.deciding) {
+            return;
+        }
+        const sessionId = this.state.activeId;
+        this.state.deciding = { id: action.id, approved };
+        try {
+            await this.orm.call("erp.assistant.action", "decide_action", [action.id, approved]);
+        } finally {
+            this.state.deciding = null;
+        }
+        if (sessionId === this.state.activeId) {
+            this.state.messages = await this.orm.call(MODEL, "get_chat_messages", [[sessionId]]);
+        }
+    }
+
+    isDeciding(action, approved) {
+        return this.state.deciding?.id === action.id && this.state.deciding.approved === approved;
     }
 
     deleteSession(session) {

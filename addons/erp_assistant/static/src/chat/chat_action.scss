@@ -341,6 +341,56 @@
         background-color: rgba($warning, 0.12);
     }
 
+    .o_erp_assistant_action {
+        align-self: stretch;
+        padding: 1rem 1.25rem;
+        border: 1px solid $border-color;
+        border-radius: 0.75rem;
+        background-color: $o-view-background-color;
+
+        &.o_erp_assistant_action_pending {
+            border-color: rgba($o-brand-primary, 0.5);
+        }
+    }
+
+    .o_erp_assistant_action_title {
+        font-weight: 600;
+        overflow-wrap: anywhere;
+    }
+
+    .o_erp_assistant_action_preview {
+        width: 100%;
+        margin-top: 0.75rem;
+        font-size: 0.9em;
+
+        th,
+        td {
+            padding: 0.25rem 0;
+            vertical-align: top;
+            border-top: 1px solid $border-color;
+            overflow-wrap: anywhere;
+        }
+
+        th {
+            width: 35%;
+            padding-right: 1rem;
+            font-weight: normal;
+            color: $text-muted;
+        }
+    }
+
+    .o_erp_assistant_action_buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        margin-top: 1rem;
+    }
+
+    .o_erp_assistant_action_outcome {
+        margin-top: 0.75rem;
+        overflow-wrap: anywhere;
+    }
+
     .o_erp_assistant_typing {
         display: flex;
         gap: 0.3rem;
