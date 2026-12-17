@@ -10,7 +10,7 @@ erp_assistant_account add tools; this module holds the chat, the provider
 connection and the tool registry.
 """,
     "category": "Productivity",
-    "author": "Wicara",
+    "author": "Norma Dani Risdiandita",
     "license": "LGPL-3",
     "depends": ["base", "base_setup"],
     "data": [
