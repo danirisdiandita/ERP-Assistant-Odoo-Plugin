@@ -1,0 +1,326 @@
+/** @odoo-module **/
+
+import { Component, onWillStart, useEffect, useRef, useState } from "@odoo/owl";
+import { _t } from "@web/core/l10n/translation";
+import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
+import { Dropdown } from "@web/core/dropdown/dropdown";
+import { DropdownItem } from "@web/core/dropdown/dropdown_item";
+import { registry } from "@web/core/registry";
+import { useService } from "@web/core/utils/hooks";
+import { standardActionServiceProps } from "@web/webclient/actions/action_service";
+import { toSegments } from "./segments";
+
+const MODEL = "erp.assistant.conversation";
+const STREAM_URL = "/erp_assistant/chat/stream";
+const MAX_COMPOSER_HEIGHT = 200;
+// Keep following a streaming reply while the thread is within this many pixels of its end.
+const FOLLOW_DISTANCE = 120;
+
+/**
+ * Reads a newline-delimited JSON response and calls onEvent for each event.
+ */
+async function readEvents(response, onEvent) {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    for (;;) {
+        const { value, done } = await reader.read();
+        buffer += decoder.decode(value, { stream: !done });
+        const lines = buffer.split("\n");
+        buffer = lines.pop();
+        for (const line of lines) {
+            if (line.trim()) {
+                onEvent(JSON.parse(line));
+            }
+        }
+        if (done) {
+            return;
+        }
+    }
+}
+
+export class ChatAction extends Component {
+    static template = "erp_assistant.ChatAction";
+    static components = { Dropdown, DropdownItem };
+    static props = { ...standardActionServiceProps };
+
+    toSegments = toSegments;
+
+    setup() {
+        this.orm = useService("orm");
+        this.user = useService("user");
+        this.dialog = useService("dialog");
+        this.action = useService("action");
+        this.notification = useService("notification");
+        this.state = useState({
+            sessions: [],
+            // More chats exist below the loaded ones; the sidebar loads them as it scrolls.
+            hasMoreSessions: false,
+            loadingSessions: false,
+            activeId: false,
+            messages: [],
+            draft: "",
+            sending: false,
+            // The reply being streamed while sending: its text so far and the tool running, if any.
+            live: null,
+            // {id, approved} of the approval card being decided, or null.
+            deciding: null,
+            connection: null,
+        });
+        this.threadRef = useRef("thread");
+        this.sessionsEndRef = useRef("sessionsEnd");
+        this.composerRef = useRef("composer");
+        this.suggestions = [
+            { icon: "fa-file-text-o", text: _t("Create an invoice for Azure Interior: 5 desks at 150") },
+            { icon: "fa-user-o", text: _t("Find customer Deco Addict") },
+            { icon: "fa-cube", text: _t("Show products with their prices") },
+        ];
+
+        onWillStart(() => Promise.all([this.loadMoreSessions(), this.loadConnection()]));
+        useEffect(
+            (end) => {
+                if (!end) {
+                    return;
+                }
+                const observer = new IntersectionObserver((entries) => {
+                    if (entries.some((entry) => entry.isIntersecting)) {
+                        this.loadMoreSessions();
+                    }
+                }, { root: end.parentElement, rootMargin: "200px" });
+                observer.observe(end);
+                return () => observer.disconnect();
+            },
+            // A new observer after each page also catches a list still too short to scroll.
+            () => [this.sessionsEndRef.el, this.state.sessions.length]
+        );
+        // The composer is a different element in the empty and thread layouts,
+        // so focus it after each render that can swap or re-enable it.
+        useEffect(
+            () => {
+                const thread = this.threadRef.el;
+                if (thread) {
+                    thread.scrollTop = thread.scrollHeight;
+                }
+                if (!this.state.sending) {
+                    this.composerRef.el?.focus();
+                }
+            },
+            () => [this.state.messages.length, this.state.sending, this.state.activeId, this.isLocked]
+        );
+        useEffect(
+            () => {
+                const thread = this.threadRef.el;
+                if (thread && thread.scrollHeight - thread.scrollTop - thread.clientHeight < FOLLOW_DISTANCE) {
+                    thread.scrollTop = thread.scrollHeight;
+                }
+            },
+            () => [this.state.live?.text, this.state.live?.tool]
+        );
+        useEffect(
+            () => this.resizeComposer(),
+            () => [this.state.draft]
+        );
+    }
+
+    get userInitials() {
+        return this.user.name
+            .split(/\s+/)
+            .filter(Boolean)
+            .slice(0, 2)
+            .map((word) => word[0].toUpperCase())
+            .join("");
+    }
+
+    get isLocked() {
+        return !this.state.connection.can_use;
+    }
+
+    get canSend() {
+        return Boolean(this.state.draft.trim()) && !this.state.sending && !this.isLocked;
+    }
+
+    get composerPlaceholder() {
+        if (!this.state.connection.connected) {
+            return _t("Connect an AI provider to start chatting");
+        }
+        return this.isLocked ? _t("Ask your administrator for access to start chatting") : _t("Ask ERP Assistant");
+    }
+
+    async loadMoreSessions() {
+        if (this.state.loadingSessions) {
+            return;
+        }
+        this.state.loadingSessions = true;
+        try {
+            const known = new Set(this.state.sessions.map((session) => session.id));
+            const page = await this.orm.call(MODEL, "get_chat_sessions", [this.state.sessions.length]);
+            this.state.sessions = [...this.state.sessions, ...page.sessions.filter((session) => !known.has(session.id))];
+            this.state.hasMoreSessions = page.has_more;
+        } finally {
+            this.state.loadingSessions = false;
+        }
+    }
+
+    removeSession(id) {
+        this.state.sessions = this.state.sessions.filter((session) => session.id !== id);
+    }
+
+    async loadConnection() {
+        this.state.connection = await this.orm.call("erp.assistant.connection", "get_status", []);
+    }
+
+    openSettings() {
+        return this.action.doAction("erp_assistant.settings_page_action");
+    }
+
+    newChat() {
+        this.state.activeId = false;
+        this.state.messages = [];
+        this.state.draft = "";
+        this.composerRef.el?.focus();
+    }
+
+    async openSession(id) {
+        if (this.state.sending || id === this.state.activeId) {
+            return;
+        }
+        this.state.activeId = id;
+        this.state.messages = await this.orm.call(MODEL, "get_chat_messages", [[id]]);
+    }
+
+    async decide(action, approved) {
+        if (this.state.deciding) {
+            return;
+        }
+        const sessionId = this.state.activeId;
+        this.state.deciding = { id: action.id, approved };
+        try {
+            await this.orm.call("erp.assistant.action", "decide_action", [action.id, approved]);
+        } finally {
+            this.state.deciding = null;
+        }
+        if (sessionId === this.state.activeId) {
+            this.state.messages = await this.orm.call(MODEL, "get_chat_messages", [[sessionId]]);
+        }
+    }
+
+    isDeciding(action, approved) {
+        return this.state.deciding?.id === action.id && this.state.deciding.approved === approved;
+    }
+
+    deleteSession(session) {
+        this.dialog.add(ConfirmationDialog, {
+            title: _t("Delete chat?"),
+            body: _t('"%s" and all its messages will be permanently deleted.', session.name),
+            confirmLabel: _t("Delete"),
+            confirmClass: "btn-danger",
+            confirm: async () => {
+                await this.orm.unlink(MODEL, [session.id]);
+                if (session.id === this.state.activeId) {
+                    this.newChat();
+                }
+                this.removeSession(session.id);
+            },
+            cancel: () => {},
+        });
+    }
+
+    async send(text = this.state.draft) {
+        text = text.trim();
+        if (!text || this.state.sending || this.isLocked) {
+            return;
+        }
+        const previousMessages = this.state.messages;
+        const previousActiveId = this.state.activeId;
+        this.state.sending = true;
+        this.state.live = { text: "", tool: "" };
+        this.state.draft = "";
+        this.state.messages = [...previousMessages, { id: `pending-${Date.now()}`, role: "user", content: text }];
+        let result = null;
+        let failure = _t("The reply was interrupted. Please try again.");
+        try {
+            const response = await fetch(STREAM_URL, { method: "POST", body: this.streamForm(text) });
+            if (!response.ok || !response.headers.get("Content-Type")?.includes("ndjson")) {
+                throw new Error("Unexpected response");
+            }
+            await readEvents(response, (event) => {
+                if (event.type === "done") {
+                    result = event;
+                } else if (event.type === "error") {
+                    failure = event.message;
+                } else {
+                    this.onStreamEvent(event);
+                }
+            });
+        } catch {
+            failure = _t("Could not reach the server. Reload the page and try again.");
+        } finally {
+            this.state.sending = false;
+            this.state.live = null;
+        }
+        if (!result) {
+            // Nothing was saved: the server rolls back a reply that did not finish.
+            this.state.messages = previousMessages;
+            this.state.draft = text;
+            this.notification.add(failure, { type: "danger" });
+            if (!previousActiveId && this.state.activeId) {
+                this.removeSession(this.state.activeId);
+            }
+            this.state.activeId = previousActiveId;
+            return;
+        }
+        this.state.activeId = result.session.id;
+        this.state.messages = result.messages;
+        this.state.sessions = [result.session, ...this.state.sessions.filter((s) => s.id !== result.session.id)];
+    }
+
+    streamForm(text) {
+        const form = new FormData();
+        form.append("csrf_token", odoo.csrf_token);
+        form.append("text", text);
+        form.append("conversation_id", this.state.activeId || "");
+        form.append("allowed_company_ids", JSON.stringify(this.user.context.allowed_company_ids || []));
+        return form;
+    }
+
+    onStreamEvent(event) {
+        const live = this.state.live;
+        if (event.type === "session") {
+            this.state.activeId = event.session.id;
+            if (!this.state.sessions.some((session) => session.id === event.session.id)) {
+                this.state.sessions = [event.session, ...this.state.sessions];
+            }
+        } else if (event.type === "text") {
+            // Text after a tool call is a new paragraph of the same reply.
+            if (live.tool && live.text) {
+                live.text = live.text.trimEnd() + "\n\n";
+            }
+            live.tool = "";
+            live.text += event.text;
+        } else if (event.type === "tool") {
+            live.tool = event.name;
+        }
+    }
+
+    toolLabel(name) {
+        const words = name.replace(/_/g, " ");
+        return words.charAt(0).toUpperCase() + words.slice(1);
+    }
+
+    onComposerKeydown(ev) {
+        if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
+            ev.preventDefault();
+            this.send();
+        }
+    }
+
+    resizeComposer() {
+        const textarea = this.composerRef.el;
+        if (textarea) {
+            textarea.style.height = "auto";
+            textarea.style.height = `${Math.min(textarea.scrollHeight, MAX_COMPOSER_HEIGHT)}px`;
+        }
+    }
+}
+
+registry.category("actions").add("erp_assistant.chat", ChatAction);

@@ -1,5 +1,4 @@
 import json
-import os
 
 from .base import ProviderError, ProviderTurn, ToolCall
 
@@ -61,6 +60,18 @@ def to_anthropic_messages(history):
     return messages
 
 
+def replayable_content(content):
+    """The content to keep for a turn that fell back to another model mid-stream.
+
+    Before the last ``fallback`` block only text may be echoed back: thinking and
+    tool calls from the declined attempt are dropped, so they are never run.
+    """
+    cut = max((i for i, b in enumerate(content) if b.get("type") == "fallback"), default=None)
+    if cut is None:
+        return content
+    return [b for b in content[:cut] if b.get("type") == "text"] + content[cut:]
+
+
 class AnthropicProvider:
     name = "anthropic"
 
@@ -71,12 +82,11 @@ class AnthropicProvider:
             raise ProviderError("The 'anthropic' Python package is not installed on the Odoo server.") from e
         self._anthropic = anthropic
         self.model = model or DEFAULT_MODEL
-        api_key = api_key or os.environ.get("ANTHROPIC_API_KEY")
         if not api_key:
             raise ProviderError("No Anthropic API key. Set it in Settings > ERP Assistant.")
         self.client = anthropic.Anthropic(api_key=api_key, timeout=TIMEOUT_SECONDS, max_retries=2)
 
-    def chat(self, system, history, tools):
+    def stream(self, system, history, tools):
         anthropic = self._anthropic
         kwargs = {
             "model": self.model,
@@ -92,16 +102,25 @@ class AnthropicProvider:
         }
         try:
             if self.model in CURRENT_MODELS:
-                response = self.client.beta.messages.create(
+                manager = self.client.beta.messages.stream(
                     **kwargs,
                     output_config={"effort": "medium"},
                     # If a safety classifier declines, the API retries on a
-                    # suitable fallback model within the same call.
+                    # suitable fallback model within the same stream.
                     betas=["server-side-fallback-2026-07-01"],
                     fallbacks="default",
                 )
             else:
-                response = self.client.messages.create(**kwargs)
+                manager = self.client.messages.stream(**kwargs)
+            with manager as stream:
+                started = False
+                for event in stream:
+                    if event.type == "content_block_start" and event.content_block.type == "text" and started:
+                        yield "\n"
+                    elif event.type == "text" and event.text:
+                        started = True
+                        yield event.text
+                response = stream.get_final_message()
         except anthropic.AuthenticationError as e:
             raise ProviderError("Anthropic rejected the API key.") from e
         except anthropic.PermissionDeniedError as e:
@@ -116,11 +135,13 @@ class AnthropicProvider:
             raise ProviderError(f"Anthropic API error ({e.status_code}): {e.message}") from e
         except anthropic.APIConnectionError as e:
             raise ProviderError("Could not reach the Anthropic API.") from e
+        except anthropic.APIError as e:
+            raise ProviderError(f"Anthropic API error: {e.message}") from e
 
-        text = "\n".join(b.text for b in response.content if b.type == "text").strip()
-        calls = [ToolCall(b.id, b.name, b.input) for b in response.content if b.type == "tool_use"]
+        raw = replayable_content(json.loads(response.to_json())["content"])
+        text = "\n".join(b["text"] for b in raw if b["type"] == "text").strip()
+        calls = [ToolCall(b["id"], b["name"], b["input"]) for b in raw if b["type"] == "tool_use"]
         stop = {"tool_use": "tool_use", "max_tokens": "max_tokens", "refusal": "refusal"}.get(
             response.stop_reason, "end"
         )
-        raw = json.loads(response.to_json())["content"]
         return ProviderTurn(text=text, tool_calls=calls, stop=stop, raw=raw, model=response.model)

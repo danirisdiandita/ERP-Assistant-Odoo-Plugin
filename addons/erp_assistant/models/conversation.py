@@ -1,15 +1,23 @@
-import json
-import re
-
-from markupsafe import Markup, escape
-
 from odoo import _, api, fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import AccessError, UserError
 
-from ..providers import ProviderError, get_provider
+from ..providers import ProviderError, get_provider, resolve_api_key
+from .action import CONVERSATION_KEY
 
 MAX_STEPS = 10
-_URL_RE = re.compile(r"(https?://[^\s<)\]]+|/web#[^\s<)\]]+)")
+SESSION_PAGE = 30
+SESSION_PAGE_MAX = 100
+CHAT_ROLES = ("user", "assistant", "error")
+
+
+def _text_events(stream):
+    """Yield a provider stream's text as events; returns its ``ProviderTurn``."""
+    while True:
+        try:
+            piece = next(stream)
+        except StopIteration as stop:
+            return stop.value
+        yield {"type": "text", "text": piece}
 
 
 class ErpAssistantConversation(models.Model):
@@ -24,27 +32,91 @@ class ErpAssistantConversation(models.Model):
     )
     company_id = fields.Many2one("res.company", required=True, default=lambda self: self.env.company)
     message_ids = fields.One2many("erp.assistant.message", "conversation_id")
-    prompt = fields.Text()
-    transcript_html = fields.Html(compute="_compute_transcript_html", sanitize=False)
 
     def write(self, vals):
         if "user_id" in vals and not self.env.is_superuser():
             raise UserError(_("A conversation cannot be moved to another user."))
         return super().write(vals)
 
-    # ----------------------------------------------------------------- actions
+    # ---------------------------------------------------------------- chat API
 
-    def action_send(self):
+    def _chat_session(self):
+        return {"id": self.id, "name": self.name}
+
+    @api.model
+    def get_chat_sessions(self, offset=0, limit=SESSION_PAGE):
+        """A page of the user's chats, most recent first: ``{sessions, has_more}``.
+
+        The sidebar asks for the next page with ``offset`` = the chats it has loaded,
+        and keeps its list in step (a sent chat moves to the top, a deleted one is
+        removed), so offsets stay aligned with this order.
+        """
+        offset = max(int(offset or 0), 0)
+        limit = min(max(int(limit or SESSION_PAGE), 1), SESSION_PAGE_MAX)
+        conversations = self.search(
+            [("user_id", "=", self.env.uid)], order="write_date desc, id desc", offset=offset, limit=limit + 1
+        )
+        return {
+            "sessions": [conv._chat_session() for conv in conversations[:limit]],
+            "has_more": len(conversations) > limit,
+        }
+
+    def get_chat_messages(self):
+        """Visible messages. Decided changes show where they were decided; a pending
+        one is shown last, which is where its outcome will be appended."""
         self.ensure_one()
-        text = (self.prompt or "").strip()
+        messages = []
+        for msg in self.message_ids:
+            if msg.role == "action" and msg.action_id:
+                messages.append({"id": msg.id, "role": "action", "action": msg.action_id._card()})
+            elif msg.role in CHAT_ROLES and msg.content:
+                messages.append({"id": msg.id, "role": msg.role, "content": msg.content})
+        for action in self._pending_actions():
+            messages.append({"id": f"action-{action.id}", "role": "action", "action": action._card()})
+        return messages
+
+    def _pending_actions(self):
+        return self.env["erp.assistant.action"].search([("conversation_id", "=", self.id), ("state", "=", "pending")])
+
+    @api.model
+    def send_chat_message(self, conversation_id, text):
+        """Send a message and wait for the whole reply; returns ``{session, messages}``."""
+        for event in self._chat_events(conversation_id, text):
+            pass
+        return {"session": event["session"], "messages": event["messages"]}
+
+    @api.model
+    def _chat_events(self, conversation_id, text):
+        """Send a message and yield the reply as it is made. Events:
+
+        ``{"type": "session", "session"}`` once the message is stored,
+        ``{"type": "text", "text"}`` for each piece of the reply,
+        ``{"type": "tool", "name"}`` when a tool starts, and last
+        ``{"type": "done", "session", "messages"}`` with the saved chat.
+        """
+        text = (text or "").strip()
         if not text:
             raise UserError(_("Type a message first."))
-        if not self.message_ids:
-            self.name = text[:60]
-        self.prompt = False
-        self._add_message("user", content=text)
-        self._run_agent()
-        return True
+        status = self.env["erp.assistant.connection"].get_status()
+        if not status["connected"]:
+            raise UserError(_("No AI provider is connected. Use the Connect AI button to connect one."))
+        if not status["can_use"]:
+            raise AccessError(_("You don't have access to the AI assistant. Ask your administrator."))
+        conversation = self.browse(conversation_id) if conversation_id else self.create({})
+        conversation.ensure_one()
+        # Always write, even with no values: it bumps write_date so the session
+        # moves to the top of the list, and checks write access to the record.
+        conversation.write({} if conversation.message_ids else {"name": text[:60]})
+        for action in conversation._pending_actions():
+            action._close("expired")
+        conversation._add_message("user", content=text)
+        yield {"type": "session", "session": conversation._chat_session()}
+        yield from conversation._run_agent()
+        yield {
+            "type": "done",
+            "session": conversation._chat_session(),
+            "messages": conversation.get_chat_messages(),
+        }
 
     # ------------------------------------------------------------------- agent
 
@@ -52,17 +124,20 @@ class ErpAssistantConversation(models.Model):
         # Settings are system parameters, which only admins may read: sudo to
         # fetch them. Keys never leave the server.
         params = self.env["ir.config_parameter"].sudo()
-        name = params.get_param("erp_assistant.provider") or "anthropic"
+        name = params.get_param("erp_assistant.provider")
+        if not name:
+            raise ProviderError(_("No AI provider connected. Use the Connect AI button to connect one."))
         return get_provider(
             name,
             model=params.get_param("erp_assistant.model") or None,
-            api_key=params.get_param(f"erp_assistant.{name}_api_key") or None,
+            api_key=resolve_api_key(name, params.get_param(f"erp_assistant.{name}_api_key")),
         )
 
     def _run_agent(self):
-        """Run the tool loop until the model answers without calling a tool."""
+        """Run the tool loop until the model answers without calling a tool,
+        yielding text and tool events (see ``_chat_events``)."""
         self.ensure_one()
-        agent = self.env["erp.assistant.agent"]
+        agent = self.env["erp.assistant.agent"].with_context(**{CONVERSATION_KEY: self.id})
         system = agent._get_system_prompt()
         tools = agent._get_tool_definitions()
         try:
@@ -72,7 +147,8 @@ class ErpAssistantConversation(models.Model):
             return
         for _step in range(MAX_STEPS):
             try:
-                turn = provider.chat(system=system, history=self._history(), tools=tools)
+                stream = provider.stream(system=system, history=self._history(), tools=tools)
+                turn = yield from _text_events(stream)
             except ProviderError as e:
                 self._add_message("error", content=str(e))
                 return
@@ -93,6 +169,7 @@ class ErpAssistantConversation(models.Model):
             if not turn.tool_calls:
                 return
             for call in turn.tool_calls:
+                yield {"type": "tool", "name": call.name}
                 result, is_error = agent._run_tool(call.name, call.arguments)
                 self._add_message(
                     "tool", content=result, tool_call_id=call.id, tool_name=call.name, is_error=is_error
@@ -103,11 +180,20 @@ class ErpAssistantConversation(models.Model):
         return self.env["erp.assistant.message"].create({"conversation_id": self.id, "role": role, **vals})
 
     def _history(self):
-        """The conversation in the provider-neutral format (see providers/base.py)."""
+        """The conversation in the provider-neutral format (see providers/base.py).
+
+        Approval outcomes are recorded after the assistant's last turn and before
+        the next user message, so they are joined into that user message: the
+        history keeps alternating user and assistant turns for every provider.
+        """
         history = []
+        notes = []
         for msg in self.message_ids:
-            if msg.role == "user":
-                history.append({"role": "user", "content": msg.content or ""})
+            if msg.role == "action":
+                notes.append(msg.content or "")
+            elif msg.role == "user":
+                history.append({"role": "user", "content": "\n\n".join([*notes, msg.content or ""])})
+                notes = []
             elif msg.role == "assistant":
                 history.append({
                     "role": "assistant",
@@ -124,46 +210,6 @@ class ErpAssistantConversation(models.Model):
                     "content": msg.content or "",
                     "is_error": msg.is_error,
                 })
+        if notes:
+            history.append({"role": "user", "content": "\n\n".join(notes)})
         return history
-
-    # -------------------------------------------------------------- transcript
-
-    @api.depends("message_ids.content", "message_ids.role")
-    def _compute_transcript_html(self):
-        for conv in self:
-            parts = [self._render_message(m) for m in conv.message_ids]
-            conv.transcript_html = Markup("").join(parts) or Markup(
-                '<p class="text-muted">%s</p>'
-            ) % _("Ask something below, e.g. \"Create an invoice for Azure Interior: 5 desks at 150\".")
-
-    @staticmethod
-    def _format_text(text):
-        html = str(escape(text or ""))
-        html = _URL_RE.sub(r'<a href="\1" target="_blank">\1</a>', html)
-        return Markup(html.replace("\n", "<br/>"))
-
-    def _render_message(self, msg):
-        if msg.role == "user":
-            return Markup(
-                '<div class="d-flex justify-content-end mb-2">'
-                '<div class="bg-primary text-white rounded px-3 py-2" style="max-width:75%%">%s</div></div>'
-            ) % self._format_text(msg.content)
-        if msg.role == "assistant":
-            html = Markup("")
-            if msg.content:
-                html += Markup(
-                    '<div class="d-flex mb-2"><div class="bg-light border rounded px-3 py-2" '
-                    'style="max-width:75%%">%s</div></div>'
-                ) % self._format_text(msg.content)
-            for call in msg.tool_calls or []:
-                html += Markup('<div class="small text-muted mb-1">&#128295; %s %s</div>') % (
-                    call.get("name"), json.dumps(call.get("arguments"), ensure_ascii=False)[:300]
-                )
-            return html
-        if msg.role == "tool":
-            if msg.is_error:
-                return Markup('<div class="small text-danger mb-1">&#10007; %s: %s</div>') % (
-                    msg.tool_name, (msg.content or "")[:300]
-                )
-            return Markup('<div class="small text-muted mb-2">&#10003; %s done</div>') % msg.tool_name
-        return Markup('<div class="alert alert-warning py-2">%s</div>') % (msg.content or "")

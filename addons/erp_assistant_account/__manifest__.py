@@ -1,9 +1,9 @@
 {
     "name": "ERP Assistant - Invoicing",
-    "version": "17.0.1.0.0",
+    "version": "17.0.1.2.0",
     "summary": "Lets ERP Assistant find customers and products and create draft invoices",
     "category": "Productivity",
-    "author": "Wicara",
+    "author": "Norma Dani Risdiandita",
     "license": "LGPL-3",
     "depends": ["erp_assistant", "account"],
     "data": [],
