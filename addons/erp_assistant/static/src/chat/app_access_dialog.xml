@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="erp_assistant.AppAccessDialog">
+        <Dialog title="title" size="'md'" contentClass="'o_erp_assistant_app_access'">
+            <p class="text-muted">
+                Read: the assistant can search and read records. Drafts: it can also create and edit
+                drafts. It never posts, confirms, sends, pays or deletes.
+            </p>
+            <div t-if="!props.apps.length" class="o_erp_assistant_app_access_empty text-center text-muted py-4">
+                <i class="fa fa-th-large fa-2x mb-2" aria-hidden="true"/>
+                <p class="mb-0">No installed app has data the assistant can use yet.
+                    Install an app such as Invoicing, then come back here.</p>
+            </div>
+            <ul t-else="" class="list-group">
+                <li t-foreach="props.apps" t-as="app" t-key="app.module"
+                    class="list-group-item d-flex align-items-center gap-3">
+                    <div class="flex-grow-1">
+                        <div class="fw-semibold" t-esc="app.name"/>
+                        <div class="small text-muted" t-esc="modelCount(app)"/>
+                    </div>
+                    <div class="btn-group btn-group-sm" role="radiogroup" t-att-aria-label="app.name">
+                        <t t-foreach="levels" t-as="level" t-key="level.id">
+                            <input type="radio" class="btn-check" autocomplete="off"
+                                   t-attf-name="o_erp_assistant_access_{{ app.module }}"
+                                   t-attf-id="o_erp_assistant_access_{{ app.module }}_{{ level.id }}"
+                                   t-att-checked="state.levels[app.module] === level.id"
+                                   t-att-disabled="state.saving"
+                                   t-on-change="() => this.setLevel(app, level)"/>
+                            <label t-attf-class="btn {{ level.buttonClass }}"
+                                   t-attf-for="o_erp_assistant_access_{{ app.module }}_{{ level.id }}"
+                                   t-esc="level.label"/>
+                        </t>
+                    </div>
+                </li>
+            </ul>
+            <t t-set-slot="footer">
+                <button type="button" class="btn btn-primary" t-att-disabled="state.saving or !props.apps.length"
+                        t-on-click="save">
+                    <i t-if="state.saving" class="fa fa-circle-o-notch fa-spin me-2" aria-hidden="true"/>Save
+                </button>
+                <button type="button" class="btn btn-secondary" t-att-disabled="state.saving"
+                        t-on-click="() => props.close()">Cancel</button>
+            </t>
+        </Dialog>
+    </t>
+</templates>

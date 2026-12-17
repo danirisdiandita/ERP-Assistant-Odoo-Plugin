@@ -8,6 +8,7 @@ import { DropdownItem } from "@web/core/dropdown/dropdown_item";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
 import { standardActionServiceProps } from "@web/webclient/actions/action_service";
+import { AppAccessDialog } from "./app_access_dialog";
 import { ConnectAIDialog } from "./connect_ai_dialog";
 import { toSegments } from "./segments";
 
@@ -100,6 +101,11 @@ export class ChatAction extends Component {
                 this.state.connection = connection;
             },
         });
+    }
+
+    async openAppAccess() {
+        const apps = await this.orm.call("erp.assistant.access", "get_app_access", []);
+        this.dialog.add(AppAccessDialog, { apps });
     }
 
     newChat() {
