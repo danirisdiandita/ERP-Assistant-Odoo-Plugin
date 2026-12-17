@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="erp_assistant.ChatAction">
+        <div class="o_action o_erp_assistant_chat">
+            <aside class="o_erp_assistant_sidebar">
+                <div class="o_erp_assistant_brand">ERP Assistant</div>
+                <button type="button" class="o_erp_assistant_row o_erp_assistant_new" t-on-click="newChat">
+                    <i class="fa fa-pencil-square-o" aria-hidden="true"/>
+                    <span>New chat</span>
+                </button>
+                <div class="o_erp_assistant_section">Chats</div>
+                <nav class="o_erp_assistant_sessions">
+                    <div t-foreach="state.sessions" t-as="session" t-key="session.id"
+                         class="o_erp_assistant_row o_erp_assistant_session"
+                         t-att-class="{ active: session.id === state.activeId }"
+                         t-att-title="session.name"
+                         role="button"
+                         t-on-click="() => this.openSession(session.id)">
+                        <span class="o_erp_assistant_session_name" t-esc="session.name"/>
+                        <button type="button" class="o_erp_assistant_delete" title="Delete chat"
+                                aria-label="Delete chat"
+                                t-on-click.stop="() => this.deleteSession(session)">
+                            <i class="fa fa-trash-o" aria-hidden="true"/>
+                        </button>
+                    </div>
+                </nav>
+                <div class="o_erp_assistant_user">
+                    <span class="o_erp_assistant_avatar" t-esc="userInitials"/>
+                    <span class="o_erp_assistant_user_name" t-esc="user.name"/>
+                </div>
+            </aside>
+
+            <main class="o_erp_assistant_main">
+                <div t-if="!state.messages.length" class="o_erp_assistant_empty">
+                    <h1 class="o_erp_assistant_heading">Ready when you are.</h1>
+                    <t t-call="erp_assistant.ChatAction.Composer"/>
+                    <div class="o_erp_assistant_suggestions">
+                        <button t-foreach="suggestions" t-as="suggestion" t-key="suggestion_index"
+                                type="button" class="o_erp_assistant_suggestion"
+                                t-att-disabled="state.sending"
+                                t-on-click="() => this.send(suggestion.text)">
+                            <i t-attf-class="fa {{ suggestion.icon }}" aria-hidden="true"/>
+                            <span t-esc="suggestion.text"/>
+                        </button>
+                    </div>
+                </div>
+                <t t-else="">
+                    <div class="o_erp_assistant_thread" t-ref="thread">
+                        <div class="o_erp_assistant_column">
+                            <t t-foreach="state.messages" t-as="message" t-key="message.id">
+                                <div t-attf-class="o_erp_assistant_message o_erp_assistant_message_{{ message.role }}">
+                                    <i t-if="message.role === 'error'" class="fa fa-exclamation-triangle me-2" aria-hidden="true"/>
+                                    <div class="o_erp_assistant_content" t-esc="message.content"/>
+                                </div>
+                            </t>
+                            <div t-if="state.sending" class="o_erp_assistant_message o_erp_assistant_message_assistant">
+                                <div class="o_erp_assistant_typing" aria-label="ERP Assistant is typing">
+                                    <span/><span/><span/>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="o_erp_assistant_footer">
+                        <t t-call="erp_assistant.ChatAction.Composer"/>
+                    </div>
+                </t>
+            </main>
+        </div>
+    </t>
+
+    <t t-name="erp_assistant.ChatAction.Composer">
+        <form class="o_erp_assistant_composer" t-on-submit.prevent="() => this.send()">
+            <textarea t-ref="composer" rows="1" placeholder="Ask ERP Assistant"
+                      t-model="state.draft" t-on-keydown="onComposerKeydown"/>
+            <button type="submit" class="o_erp_assistant_send" title="Send" aria-label="Send"
+                    t-att-disabled="!canSend">
+                <i class="fa fa-arrow-up" aria-hidden="true"/>
+            </button>
+        </form>
+    </t>
+</templates>

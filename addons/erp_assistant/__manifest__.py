@@ -4,7 +4,8 @@
     "summary": "AI chat assistant that works inside Odoo",
     "description": """
 Chat with an AI assistant that acts in Odoo through tools.
-Supports Claude (Anthropic), OpenAI and OpenRouter. Skill modules such as
+Supports Claude (Anthropic), OpenAI, OpenRouter, and mockup replies that need
+no API key. Skill modules such as
 erp_assistant_account add tools; this module holds the chat, the provider
 connection and the tool registry.
 """,
@@ -15,9 +16,13 @@ connection and the tool registry.
     "data": [
         "security/erp_assistant_security.xml",
         "security/ir.model.access.csv",
+        "views/conversation_views.xml",
         "views/res_config_settings_views.xml",
         "views/menus.xml",
     ],
+    "assets": {
+        "web.assets_backend": ["erp_assistant/static/src/chat/**/*"],
+    },
     "installable": True,
     "application": True,
 }

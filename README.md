@@ -5,7 +5,7 @@ assistant acts through tools, with the user's own access rights. The first skill
 creates draft customer invoices.
 
 - **Odoo:** 17.0 (Community)
-- **AI providers:** Claude (Anthropic), OpenAI, OpenRouter
+- **AI providers:** Claude (Anthropic), OpenAI, OpenRouter, or mockup replies (the default, no API key)
 
 ## Modules
 
@@ -23,8 +23,8 @@ docker compose exec odoo odoo -d dev -i erp_assistant_account --stop-after-init 
 docker compose restart odoo
 ```
 
-Open http://localhost:8069, set the provider and key in **Settings → ERP Assistant**,
-then start a chat under **ERP Assistant → Chats**.
+Open http://localhost:8069 and click **ERP Assistant** to chat. Replies are mockups
+until you pick a provider and key in **Settings → ERP Assistant**.
 
 See [AGENTS.md](AGENTS.md) for development commands, conventions and architecture.
 
