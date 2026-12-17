@@ -5,6 +5,8 @@ from ..providers import ProviderError, get_provider, resolve_api_key
 from .action import CONVERSATION_KEY
 
 MAX_STEPS = 10
+SESSION_PAGE = 30
+SESSION_PAGE_MAX = 100
 CHAT_ROLES = ("user", "assistant", "error")
 
 
@@ -42,9 +44,22 @@ class ErpAssistantConversation(models.Model):
         return {"id": self.id, "name": self.name}
 
     @api.model
-    def get_chat_sessions(self):
-        conversations = self.search([("user_id", "=", self.env.uid)], order="write_date desc, id desc", limit=100)
-        return [conv._chat_session() for conv in conversations]
+    def get_chat_sessions(self, offset=0, limit=SESSION_PAGE):
+        """A page of the user's chats, most recent first: ``{sessions, has_more}``.
+
+        The sidebar asks for the next page with ``offset`` = the chats it has loaded,
+        and keeps its list in step (a sent chat moves to the top, a deleted one is
+        removed), so offsets stay aligned with this order.
+        """
+        offset = max(int(offset or 0), 0)
+        limit = min(max(int(limit or SESSION_PAGE), 1), SESSION_PAGE_MAX)
+        conversations = self.search(
+            [("user_id", "=", self.env.uid)], order="write_date desc, id desc", offset=offset, limit=limit + 1
+        )
+        return {
+            "sessions": [conv._chat_session() for conv in conversations[:limit]],
+            "has_more": len(conversations) > limit,
+        }
 
     def get_chat_messages(self):
         """Visible messages. Decided changes show where they were decided; a pending
