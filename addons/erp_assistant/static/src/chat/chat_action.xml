@@ -3,7 +3,10 @@
     <t t-name="erp_assistant.ChatAction">
         <div class="o_action o_erp_assistant_chat">
             <aside class="o_erp_assistant_sidebar">
-                <div class="o_erp_assistant_brand">ERP Assistant</div>
+                <div class="o_erp_assistant_brand">
+                    <img src="/erp_assistant/static/description/icon.png" alt="" class="o_erp_assistant_logo"/>
+                    <span>ERP Assistant</span>
+                </div>
                 <button type="button" class="o_erp_assistant_row o_erp_assistant_new"
                         t-att-disabled="isLocked" t-on-click="newChat">
                     <i class="fa fa-pencil-square-o" aria-hidden="true"/>

@@ -16,9 +16,18 @@
     }
 
     .o_erp_assistant_brand {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
         padding: 0.5rem 0.75rem 1rem;
         font-size: 1.1rem;
         font-weight: 600;
+    }
+
+    .o_erp_assistant_logo {
+        width: 1.75rem;
+        height: 1.75rem;
+        border-radius: 0.45rem;
     }
 
     .o_erp_assistant_row {
