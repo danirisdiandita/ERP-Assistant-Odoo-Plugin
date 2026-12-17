@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <menuitem id="my_module_menu_root" name="My Module" sequence="10"/>
+    <menuitem id="my_module_menu_records" name="Records"
+              parent="my_module_menu_root" action="my_record_action" sequence="10"/>
+</odoo>
