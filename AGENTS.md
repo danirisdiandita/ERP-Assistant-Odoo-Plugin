@@ -159,7 +159,7 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
 - **Providers** (`erp_assistant/providers/`): registered by name in `FACTORIES`
   in `providers/__init__.py`. Each adapter converts the provider-neutral history
   (documented in `providers/base.py`) to its own API format.
-  - `manual` (default) → hardcoded keyword-matched mockup replies from
+  - `manual` → hardcoded keyword-matched mockup replies from
     `MOCK_REPLIES` in `manual_provider.py`. No AI, no API key, never calls tools.
   - `anthropic` → Anthropic Python SDK, default model `claude-opus-5-5`, effort
     `medium`, prompt caching, server-side refusal fallback.
@@ -168,9 +168,14 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
   - Claude: assistant turns are stored in `raw` and replayed **unchanged**
     (thinking blocks must come back exactly as received). History is append-only:
     never edit or delete earlier messages of a conversation.
-- **Settings**: Settings → ERP Assistant (provider, model, API key). Default is
-  mockup replies. Empty key →
-  `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `OPENROUTER_API_KEY` from `.env`.
+- **Settings**: Settings → ERP Assistant (provider, model, API key). No provider
+  is chosen by default. Empty key → the env var from `API_KEY_ENV` in
+  `providers/__init__.py` (`ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `OPENROUTER_API_KEY`).
+- **Connection gate**: `erp.assistant.connection.get_status()` returns
+  `{connected, provider, provider_label, can_configure}`, never a key. Connected =
+  provider set and either `manual` or a key (stored or env var). `send_chat_message`
+  refuses with `UserError` when not connected. Admins connect with
+  `save_api_key(provider, api_key, model)`.
 - **System prompt** (`models/agent.py`) must stay static: no dates or IDs in it,
   or prompt caching breaks. Dynamic facts come from the `get_context` tool.
 
@@ -197,7 +202,7 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
 ### Roadmap
 - [x] MVP: chat, Claude/OpenAI/OpenRouter, draft customer invoices
 - [x] ChatGPT-style chat screen (OWL client action) with saved sessions
-- [x] Mockup replies as the default provider, so the UI works without an API key
+- [x] Mockup replies provider, so the UI works without an API key (opt-in in Settings)
 - [ ] Chat in a systray/side panel as well
 - [ ] Streaming replies; run long agent loops in a background job
 - [ ] Local providers: Claude Code and OpenAI Codex running on the user's machine

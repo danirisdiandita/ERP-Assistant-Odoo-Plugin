@@ -34,6 +34,8 @@ def text_turn(text):
 
 @contextmanager
 def fake_provider(env, turns):
+    # The chat refuses to run unless a provider is connected; mockup mode counts.
+    env["ir.config_parameter"].sudo().set_param("erp_assistant.provider", "manual")
     provider = FakeProvider(turns)
     with patch.object(type(env["erp.assistant.conversation"]), "_get_provider", lambda self: provider):
         yield provider

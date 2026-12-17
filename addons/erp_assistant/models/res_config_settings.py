@@ -1,6 +1,6 @@
 from odoo import fields, models
 
-from ..providers import DEFAULT_PROVIDER, PROVIDERS
+from ..providers import PROVIDERS
 
 
 class ResConfigSettings(models.TransientModel):
@@ -9,7 +9,6 @@ class ResConfigSettings(models.TransientModel):
     erp_assistant_provider = fields.Selection(
         PROVIDERS,
         string="AI Provider",
-        default=DEFAULT_PROVIDER,
         config_parameter="erp_assistant.provider",
         help="Mockup replies answer with fixed sample text and need no API key.",
     )
