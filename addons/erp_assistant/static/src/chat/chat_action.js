@@ -2,6 +2,7 @@
 
 import { Component, onWillStart, useEffect, useRef, useState } from "@odoo/owl";
 import { _t } from "@web/core/l10n/translation";
+import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
 import { standardActionServiceProps } from "@web/webclient/actions/action_service";
@@ -110,15 +111,21 @@ export class ChatAction extends Component {
         this.state.messages = await this.orm.call(MODEL, "get_chat_messages", [[id]]);
     }
 
-    async deleteSession(session) {
-        if (!window.confirm(_t('Delete the chat "%s"?', session.name))) {
-            return;
-        }
-        await this.orm.unlink(MODEL, [session.id]);
-        if (session.id === this.state.activeId) {
-            this.newChat();
-        }
-        await this.loadSessions();
+    deleteSession(session) {
+        this.dialog.add(ConfirmationDialog, {
+            title: _t("Delete chat?"),
+            body: _t('"%s" and all its messages will be permanently deleted.', session.name),
+            confirmLabel: _t("Delete"),
+            confirmClass: "btn-danger",
+            confirm: async () => {
+                await this.orm.unlink(MODEL, [session.id]);
+                if (session.id === this.state.activeId) {
+                    this.newChat();
+                }
+                await this.loadSessions();
+            },
+            cancel: () => {},
+        });
     }
 
     async send(text = this.state.draft) {

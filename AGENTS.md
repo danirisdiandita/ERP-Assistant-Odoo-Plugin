@@ -16,6 +16,7 @@ for **ERP Assistant**, an AI chat assistant that acts inside Odoo.
 ```
 .
 ├── AGENTS.md / CLAUDE.md      # this guide (CLAUDE.md imports it)
+├── DESIGNS.md                 # UI rules: Odoo dialogs, never browser popups
 ├── Dockerfile                 # odoo:17 + requirements.txt
 ├── requirements.txt           # Python deps the modules need (anthropic, openai)
 ├── docker-compose.yml
@@ -51,6 +52,9 @@ docker compose exec odoo odoo shell -d dev --no-http    # Python shell with `env
 **Workflow:** every feature, bug fix or chore is done in a disposable git worktree
 and merged into the `local` branch. Pushing to `origin` is always done manually by
 the user. Follow [.agents/worktree.md](.agents/worktree.md).
+
+**UI work:** follow [DESIGNS.md](DESIGNS.md). Always use proper Odoo dialogs and a
+polished interface, never browser-default `confirm`/`alert`/`prompt`.
 
 A change is done when the module upgrades without `WARNING`/`ERROR` lines that
 mention it, and all tests pass.
