@@ -52,7 +52,10 @@
 
             <main class="o_erp_assistant_main">
                 <div t-if="!state.messages.length" class="o_erp_assistant_empty">
-                    <h1 class="o_erp_assistant_heading">Ready when you are.</h1>
+                    <div class="o_erp_assistant_intro">
+                        <h1 class="o_erp_assistant_heading">Ready when you are.</h1>
+                        <p class="o_erp_assistant_tagline">Ask about your Odoo data, or have me draft the next step.</p>
+                    </div>
                     <t t-call="erp_assistant.ChatAction.Connect"/>
                     <t t-call="erp_assistant.ChatAction.Composer"/>
                     <div class="o_erp_assistant_suggestions">
