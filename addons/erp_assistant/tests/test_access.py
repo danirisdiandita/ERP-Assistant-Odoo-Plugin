@@ -39,9 +39,9 @@ class TestAppAccessSettings(TransactionCase):
             with self.assertRaises(UserError):
                 self.access.save_app_access({apps[0]["module"]: "post"})
 
-    def test_no_apps_enabled_offers_only_get_context(self):
+    def test_no_apps_enabled_offers_only_tools_without_record_data(self):
         agent = self.env["erp.assistant.agent"].with_user(self.user)
-        self.assertEqual([t["name"] for t in agent._get_tool_definitions()], ["get_context"])
+        self.assertEqual([t["name"] for t in agent._get_tool_definitions()], ["find_apps", "get_context"])
         result, is_error = agent._run_tool("search_records", {"model": "res.partner"})
         self.assertTrue(is_error)
         self.assertIn("App access", result)
