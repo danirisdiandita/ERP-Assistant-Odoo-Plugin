@@ -11,6 +11,7 @@ from odoo.tools import html2plaintext, plaintext2html
 ACCESS_LEVELS = ["off", "read", "draft"]
 DRAFT_STATES = frozenset({"draft", "new"})
 APP_ACCESS_PARAM = "erp_assistant.app_access"
+ACCESS_NOTE = "[App access] The user allowed the app {app} at level {level}. Continue the task."
 
 # Plumbing modules: their models are never business data, and an app's
 # dependency walk stops at them.
@@ -262,15 +263,27 @@ class ErpAssistantAccess(models.AbstractModel):
         return self.get_app_access()
 
     @api.model
-    def allow_app(self, module, level):
-        """Raise one app to ``level``, from an App access card in the chat; never lowers it."""
+    def allow_app(self, module, level, conversation_id=False):
+        """Raise one app to ``level``, from an App access card in the chat; never lowers it.
+
+        With ``conversation_id`` the chat gets a note of it, so the assistant can continue.
+        """
         self._check_admin()
         if level not in ("read", "draft"):
             raise UserError(_("Unknown access level %s.", level))
         levels = self._app_levels()
         if ACCESS_LEVELS.index(levels.get(module, "off")) < ACCESS_LEVELS.index(level):
             self.save_app_access({**levels, module: level})
-        return self._app_levels().get(module, "off")
+        allowed = self._app_levels().get(module, "off")
+        if conversation_id:
+            conversation = self.env["erp.assistant.conversation"].browse(
+                conversation_id if isinstance(conversation_id, int) else []
+            ).exists()
+            if not conversation:
+                raise UserError(_("This chat no longer exists."))
+            conversation.check_access_rule("write")
+            conversation._add_message("action", content=ACCESS_NOTE.format(app=module, level=allowed))
+        return allowed
 
     @api.model
     def _model_apps(self, model):
@@ -382,9 +395,14 @@ class ErpAssistantAccess(models.AbstractModel):
 
     @api.model
     def _check_creatable(self, model):
-        """Raise unless the assistant may create ``model`` records and they start as drafts."""
+        """Raise unless the assistant may create ``model`` records and they start as drafts.
+
+        A related state (an order line's, a payment's) follows its parent, which must
+        be a draft: ``_apply`` refuses a created record that is not one.
+        """
         records = self._check(model, "draft")
-        if "state" in records._fields and records.default_get(["state"]).get("state") not in DRAFT_STATES:
+        state = records._fields.get("state")
+        if state and not state.related and records.default_get(["state"]).get("state") not in DRAFT_STATES:
             raise UserError(
                 _("%s records do not start as drafts, so the assistant cannot create them.", model)
             )

@@ -86,7 +86,6 @@
                                 </t>
                                 <t t-elif="message.role === 'access'" t-call="erp_assistant.ChatAction.Access">
                                     <t t-set="card" t-value="message"/>
-                                    <t t-set="isLast" t-value="message_last"/>
                                 </t>
                                 <t t-else="">
                                     <div t-if="message.files?.length" class="o_erp_assistant_files o_erp_assistant_sent_files">
@@ -203,11 +202,7 @@
                     </div>
                 </div>
                 <div class="o_erp_assistant_access_buttons">
-                    <t t-if="allowed">
-                        <button t-if="isLast" type="button" class="btn btn-primary" t-att-disabled="state.sending"
-                                t-on-click="() => this.continueAfterAccess(card)">Continue</button>
-                    </t>
-                    <t t-elif="card.can_change">
+                    <t t-if="!allowed and card.can_change">
                         <button t-if="card.requested === 'draft' and card.level === 'off'" type="button"
                                 class="btn btn-secondary" t-att-disabled="state.allowing or state.sending"
                                 t-on-click="() => this.allowApp(card, 'read')">Read only</button>
