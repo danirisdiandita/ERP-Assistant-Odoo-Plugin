@@ -41,10 +41,10 @@ class TestAppAccessSettings(TransactionCase):
 
     def test_no_apps_enabled_offers_only_tools_without_record_data(self):
         agent = self.env["erp.assistant.agent"].with_user(self.user)
-        self.assertEqual([t["name"] for t in agent._get_tool_definitions()], ["find_apps", "get_context"])
+        self.assertEqual([t["name"] for t in agent._get_tool_definitions()], ["find_apps", "get_context", "request_app_access"])
         result, is_error = agent._run_tool("search_records", {"model": "res.partner"})
         self.assertTrue(is_error)
-        self.assertIn("App access", result)
+        self.assertIn("request_app_access", result)
 
     def test_clean_text_strips_control_zero_width_and_bidi(self):
         self.assertEqual(clean_text("a\u200bb\u202ec\x00d\u2066e\tf\ng"), "abcde\tf\ng")

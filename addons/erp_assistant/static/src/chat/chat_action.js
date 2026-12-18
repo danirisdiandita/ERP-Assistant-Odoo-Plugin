@@ -17,6 +17,7 @@ const MAX_COMPOSER_HEIGHT = 200;
 // Keep following a streaming reply while the thread is within this many pixels of its end.
 const FOLLOW_DISTANCE = 120;
 // Mirrors check_files in models/message.py, which has the final say: it sniffs each file's bytes.
+const ACCESS_LEVELS = ["off", "read", "draft"];
 const MAX_FILES = 5;
 const MAX_FILE_MB = 5;
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
@@ -88,6 +89,8 @@ export class ChatAction extends Component {
             live: null,
             // {id, approved} of the approval card being decided, or null.
             deciding: null,
+            // id of the App access card being allowed, or null.
+            allowing: null,
             connection: null,
         });
         this.threadRef = useRef("thread");
@@ -245,6 +248,34 @@ export class ChatAction extends Component {
         if (sessionId === this.state.activeId) {
             this.state.messages = await this.orm.call(MODEL, "get_chat_messages", [[sessionId]]);
         }
+    }
+
+    isAccessAllowed(card) {
+        return ACCESS_LEVELS.indexOf(card.level) >= ACCESS_LEVELS.indexOf(card.requested);
+    }
+
+    accessLabel(level) {
+        return level === "draft" ? _t("Drafts") : _t("Read");
+    }
+
+    async allowApp(card, level) {
+        if (this.state.allowing) {
+            return;
+        }
+        const sessionId = this.state.activeId;
+        this.state.allowing = card.id;
+        try {
+            await this.orm.call("erp.assistant.access", "allow_app", [card.app, level]);
+        } finally {
+            this.state.allowing = null;
+        }
+        if (sessionId === this.state.activeId) {
+            this.state.messages = await this.orm.call(MODEL, "get_chat_messages", [[sessionId]]);
+        }
+    }
+
+    continueAfterAccess(card) {
+        return this.send(_t("I allowed %s. Please continue.", card.name));
     }
 
     isDeciding(action, approved) {

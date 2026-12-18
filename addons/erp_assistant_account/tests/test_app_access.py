@@ -1,12 +1,13 @@
 import json
 
 from odoo import Command
+from odoo.exceptions import AccessError
 from odoo.tests import new_test_user, tagged
 
 from odoo.addons.account.tests.common import AccountTestInvoicingCommon
 from odoo.addons.erp_assistant.tests.common import chat_agent, fake_provider, run_tool, text_turn, tool_turn
 
-READ_TOOLS = {"find_apps", "get_context", "describe_model", "search_records", "count_records", "group_records"}
+READ_TOOLS = {"find_apps", "request_app_access", "get_context", "describe_model", "search_records", "count_records", "group_records"}
 DRAFT_TOOLS = {"create_draft", "update_draft"}
 
 
@@ -57,9 +58,41 @@ class TestAppAccess(AccountTestInvoicingCommon):
 
     # ---------------------------------------------------------------- settings
 
+    def test_refusals_name_the_app_and_its_card_lets_an_admin_allow_it(self):
+        self.set_access("off")
+        refusal = self.assert_refused("describe_model", model="account.move")
+        self.assertIn("request_app_access", refusal)
+        self.assertIn("account", refusal)
+
+        request = {"app": "account", "level": "draft", "reason": "To draft the invoice from the PDF."}
+        turns = [tool_turn("request_app_access", request), text_turn("Allow Invoicing below, then I'll continue.")]
+        conversation = self.env["erp.assistant.conversation"]
+        with fake_provider(self.env, turns):
+            session = conversation.send_chat_message(False, "Invoice this")["session"]
+        chat = conversation.browse(session["id"])
+        card = chat.get_chat_messages()[-1]
+        self.assertEqual((card["role"], card["app"], card["level"], card["requested"]), ("access", "account", "off", "draft"))
+        self.assertEqual(card["reason"], "To draft the invoice from the PDF.")
+        self.assertTrue(card["can_change"])
+
+        user = new_test_user(self.env, login="access_card_user", groups="base.group_user")
+        with self.assertRaises(AccessError):
+            self.env["erp.assistant.access"].with_user(user).allow_app("account", "draft")
+
+        self.assertEqual(self.env["erp.assistant.access"].allow_app("account", "draft"), "draft")
+        self.assertEqual(chat.get_chat_messages()[-1]["level"], "draft")
+        self.assertEqual(self.env["erp.assistant.access"].allow_app("account", "read"), "draft")
+        self.assertIn("create_draft", self.tool_names())
+
+    def test_requesting_an_allowed_app_shows_no_card(self):
+        self.set_access("draft")
+        self.assertEqual(self.run_tool("request_app_access", app="account", level="read", reason="x")["status"],
+                         "already_allowed")
+        self.assert_refused("request_app_access", app="mail", level="read", reason="x")
+
     def test_tools_follow_the_level(self):
         self.set_access("off")
-        self.assertEqual(self.tool_names(), {"find_apps", "get_context"})
+        self.assertEqual(self.tool_names(), {"find_apps", "request_app_access", "get_context"})
         self.assert_refused("search_partners", query="a")
         self.set_access("read")
         self.assertEqual(self.tool_names(), READ_TOOLS | {"search_partners", "search_products"})
@@ -102,7 +135,7 @@ class TestAppAccess(AccountTestInvoicingCommon):
         self.assertEqual(row["invoice_line_ids"]["count"], 1)
         self.assertEqual(row["url"], f"/web#id={self.draft.id}&model=account.move&view_type=form")
         self.assertIn(
-            "App access",
+            "request_app_access",
             self.assert_refused("create_draft", model="account.move", values=self.invoice_values()),
         )
 

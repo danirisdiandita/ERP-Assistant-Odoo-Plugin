@@ -261,6 +261,22 @@ class ErpAssistantAccess(models.AbstractModel):
         self.env["ir.config_parameter"].sudo().set_param(APP_ACCESS_PARAM, json.dumps(stored))
         return self.get_app_access()
 
+    @api.model
+    def allow_app(self, module, level):
+        """Raise one app to ``level``, from an App access card in the chat; never lowers it."""
+        self._check_admin()
+        if level not in ("read", "draft"):
+            raise UserError(_("Unknown access level %s.", level))
+        levels = self._app_levels()
+        if ACCESS_LEVELS.index(levels.get(module, "off")) < ACCESS_LEVELS.index(level):
+            self.save_app_access({**levels, module: level})
+        return self._app_levels().get(module, "off")
+
+    @api.model
+    def _model_apps(self, model):
+        """The installed apps whose setting opens ``model``."""
+        return [app for app in self._installed_apps() if model in self._app_models(app)]
+
     def _check_admin(self):
         if not self.env.is_system():
             raise AccessError(_("Only administrators can change what the assistant may use."))
@@ -350,21 +366,19 @@ class ErpAssistantAccess(models.AbstractModel):
         allowed = self._allowed_models().get(model, "off") if isinstance(model, str) else "off"
         if ACCESS_LEVELS.index(allowed) >= ACCESS_LEVELS.index(level):
             return self.env[model]
+        apps = self._model_apps(model) if isinstance(model, str) and self._is_open(model) else []
         if allowed == "read":
-            raise UserError(
-                _(
-                    "The assistant may only read %(model)s, not create or edit drafts. An administrator "
-                    "can allow drafts for the app in ERP Assistant > App access.",
-                    model=model,
-                )
+            message = _("The assistant may only read %(model)s, not create or edit drafts.", model=model)
+        else:
+            message = _("The assistant may not use %(model)s.", model=model)
+        if apps:
+            message += " " + _(
+                "It belongs to the app %(apps)s: call request_app_access with that app and level %(level)s.",
+                apps=", ".join(apps), level=level,
             )
-        raise UserError(
-            _(
-                "The assistant may not use %(model)s. An administrator can enable the app in "
-                "ERP Assistant > App access.",
-                model=model,
-            )
-        )
+        else:
+            message += " " + _("No App access setting can allow it.")
+        raise UserError(message)
 
     @api.model
     def _check_creatable(self, model):

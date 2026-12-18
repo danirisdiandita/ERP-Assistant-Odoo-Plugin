@@ -11,6 +11,8 @@ MAX_STEPS = 10
 SESSION_PAGE = 30
 SESSION_PAGE_MAX = 100
 CHAT_ROLES = ("user", "assistant", "error")
+# Tools whose results the chat shows as cards: tool name -> method building the cards.
+CARD_TOOLS = {"find_apps": "_apps_card", "request_app_access": "_access_card"}
 
 
 def _text_events(stream):
@@ -69,11 +71,11 @@ class ErpAssistantConversation(models.Model):
         one is shown last, which is where its outcome will be appended."""
         self.ensure_one()
         messages = []
-        # Apps found by a tool show as cards under the reply that follows the call.
+        # Cards from tool results show under the reply that follows the call.
         cards = []
         for msg in self.message_ids:
-            if msg.role == "tool" and msg.tool_name == "find_apps" and not msg.is_error:
-                cards += self._apps_card(msg)
+            if msg.role == "tool" and msg.tool_name in CARD_TOOLS and not msg.is_error:
+                cards += getattr(self, CARD_TOOLS[msg.tool_name])(msg, self._tool_result(msg))
                 continue
             if msg.role == "user":
                 messages += cards
@@ -92,13 +94,18 @@ class ErpAssistantConversation(models.Model):
             messages.append({"id": f"action-{action.id}", "role": "action", "action": action._card()})
         return messages
 
-    def _apps_card(self, msg):
+    @api.model
+    def _tool_result(self, msg):
+        try:
+            result = json.loads(msg.content or "{}")
+        except ValueError:
+            return {}
+        return result if isinstance(result, dict) else {}
+
+    def _apps_card(self, msg, result):
         """The apps of a find_apps result as they are now, so the card shows an app
         installed since and links to its menu."""
-        try:
-            found = json.loads(msg.content or "{}").get("apps") or []
-        except ValueError:
-            return []
+        found = result.get("apps") or []
         names = [app.get("module") for app in found if isinstance(app, dict) and app.get("module")]
         modules = self.env["ir.module.module"].search([("name", "in", names)])
         modules = modules.sorted(lambda m: names.index(m.name))
@@ -109,6 +116,24 @@ class ErpAssistantConversation(models.Model):
             "role": "apps",
             "apps": self.env["erp.assistant.agent"]._apps_info(modules),
             "can_install": self.env.user.has_group("base.group_system"),
+        }]
+
+    def _access_card(self, msg, result):
+        """An App access request, with the app's level as it is now."""
+        app = result.get("app")
+        if result.get("status") != "card_shown" or not isinstance(app, str):
+            return []
+        module = self.env["ir.module.module"].search([("name", "=", app)], limit=1)
+        return [{
+            "id": f"access-{msg.id}",
+            "role": "access",
+            "app": app,
+            "name": module.shortdesc or app,
+            "icon": module.icon,
+            "reason": result.get("reason") or "",
+            "requested": result.get("level"),
+            "level": self.env["erp.assistant.access"]._app_levels().get(app, "off"),
+            "can_change": self.env.is_system(),
         }]
 
     def _pending_actions(self):
