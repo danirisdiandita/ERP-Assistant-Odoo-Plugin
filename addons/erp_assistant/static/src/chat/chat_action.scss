@@ -572,6 +572,16 @@
         margin-top: 0.15rem;
     }
 
+    .o_erp_assistant_access_pending {
+        border-color: rgba($o-brand-primary, 0.5);
+    }
+
+    .o_erp_assistant_access_buttons {
+        display: flex;
+        flex: 0 0 auto;
+        gap: 0.5rem;
+    }
+
     .o_erp_assistant_app_open {
         flex: 0 0 auto;
         white-space: nowrap;

@@ -165,8 +165,9 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
   view, and moves or removes sessions locally after a send or delete, so offsets
   stay aligned with the server's order. Sessions are `erp.assistant.conversation` records; the UI only sees
   `{id, name}` sessions and `{id, role, content, files}` messages (user, assistant text,
-  error), plus `{id, role: "action", action}` approval cards and `{id, role: "apps", apps, can_install}`
-  cards: each `find_apps` result, read again from the apps as they are now, under the reply that follows it. Tool rows and empty
+  error), plus `{id, role: "action", action}` approval cards, and cards built from tool results (`CARD_TOOLS` in
+  `conversation.py`), read again from the current state and shown under the reply that follows the call:
+  `{role: "apps"}` from `find_apps`, `{role: "access"}` from `request_app_access`. Tool rows and empty
   tool-call turns stay server-side.
   Until a provider is connected the chat is locked (composer, suggestions and
   "New chat" disabled; old sessions stay readable) and shows a **Connect AI**
@@ -262,8 +263,11 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
    `name`, `description` (what it does *and when to use it*), `parameters`
    (JSON schema with `required` and `"additionalProperties": False`), `method`, and
    `access`: `("<app module>", "read" | "draft")`, or `(None, level)` for any app.
-   Without `access` the tool is always offered (`get_context`, and `find_apps`, which
-   links an app's top menu, or its page in Apps when it isn't installed; the assistant never installs). Tools the settings
+   Without `access` the tool is always offered (`get_context`; `find_apps`, which
+   links an app's top menu, or its page in Apps when it isn't installed, since the assistant never installs;
+   `request_app_access`, which shows an App access card). Refusals name the app that would allow a model
+   (`_model_apps`) and tell the model to call `request_app_access`. Only an admin's click on the card
+   changes the setting, through `erp.assistant.access.allow_app`, which only ever raises one app's level. Tools the settings
    don't allow are hidden from the model and refused by `_run_tool`.
 3. Implement `_tool_<name>(self, **args)` with `@api.model`. Return JSON-serializable
    data (ids, names, amounts, a `url` for created records). Raise `UserError` with an

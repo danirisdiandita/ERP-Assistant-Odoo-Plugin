@@ -80,7 +80,9 @@ class TestChatFiles(TransactionCase):
             with self.subTest(name=files[0][0]), self.assertRaises(UserError):
                 self.send("Read this", files)
         self.assertFalse(self.Conversation.search([("user_id", "=", self.user.id)]))
-        self.assertFalse(self.env["ir.attachment"].search([("res_model", "=", "erp.assistant.conversation")]))
+        self.assertFalse(self.env["ir.attachment"].search(
+            [("res_model", "=", "erp.assistant.conversation"), ("create_uid", "=", self.user.id)]
+        ))
 
     def test_other_users_cannot_open_the_files(self):
         result, _history = self.send("Read this", [("receipt.png", PNG)])

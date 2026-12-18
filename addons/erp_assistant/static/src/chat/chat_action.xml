@@ -84,6 +84,10 @@
                                 <t t-elif="message.role === 'apps'" t-call="erp_assistant.ChatAction.Apps">
                                     <t t-set="card" t-value="message"/>
                                 </t>
+                                <t t-elif="message.role === 'access'" t-call="erp_assistant.ChatAction.Access">
+                                    <t t-set="card" t-value="message"/>
+                                    <t t-set="isLast" t-value="message_last"/>
+                                </t>
                                 <t t-else="">
                                     <div t-if="message.files?.length" class="o_erp_assistant_files o_erp_assistant_sent_files">
                                         <t t-foreach="message.files" t-as="file" t-key="file_index"
@@ -172,6 +176,49 @@
                 </div>
                 <a t-if="app.installed" t-att-href="app.url" class="btn btn-primary o_erp_assistant_app_open">Open app</a>
                 <a t-else="" t-att-href="app.url" class="btn btn-secondary o_erp_assistant_app_open">Open in Apps</a>
+            </div>
+        </div>
+    </t>
+
+    <t t-name="erp_assistant.ChatAction.Access">
+        <t t-set="allowed" t-value="isAccessAllowed(card)"/>
+        <div class="o_erp_assistant_apps o_erp_assistant_access" t-att-class="{ o_erp_assistant_access_pending: !allowed }">
+            <div class="o_erp_assistant_app">
+                <img t-if="card.icon" t-att-src="card.icon" alt="" class="o_erp_assistant_app_icon"/>
+                <div class="o_erp_assistant_app_text">
+                    <div class="o_erp_assistant_app_name">Let ERP Assistant use <t t-esc="card.name"/>?</div>
+                    <div t-if="card.reason" class="o_erp_assistant_app_summary" t-esc="card.reason"/>
+                    <div t-if="allowed" class="o_erp_assistant_app_state text-success">
+                        <i class="fa fa-check-circle me-1" aria-hidden="true"/>
+                        <t t-esc="accessLabel(card.level)"/> allowed
+                    </div>
+                    <div t-elif="card.can_change" class="o_erp_assistant_app_state text-muted">
+                        <t t-if="card.requested === 'draft'">Drafts lets it read records and propose drafts you approve in the chat.</t>
+                        <t t-else="">Read lets it search and read records.</t>
+                        You can change this later in Settings.
+                    </div>
+                    <div t-else="" class="o_erp_assistant_app_state text-muted">
+                        <i class="fa fa-lock me-1" aria-hidden="true"/>Ask an administrator to allow
+                        <t t-esc="card.name"/> in ERP Assistant settings, App access.
+                    </div>
+                </div>
+                <div class="o_erp_assistant_access_buttons">
+                    <t t-if="allowed">
+                        <button t-if="isLast" type="button" class="btn btn-primary" t-att-disabled="state.sending"
+                                t-on-click="() => this.continueAfterAccess(card)">Continue</button>
+                    </t>
+                    <t t-elif="card.can_change">
+                        <button t-if="card.requested === 'draft' and card.level === 'off'" type="button"
+                                class="btn btn-secondary" t-att-disabled="state.allowing or state.sending"
+                                t-on-click="() => this.allowApp(card, 'read')">Read only</button>
+                        <button type="button" class="btn btn-primary" t-att-disabled="state.allowing or state.sending"
+                                t-on-click="() => this.allowApp(card, card.requested)">
+                            <i t-if="state.allowing === card.id" class="fa fa-circle-o-notch fa-spin me-2" aria-hidden="true"/>
+                            <t t-if="card.requested === 'draft'">Allow drafts</t>
+                            <t t-else="">Allow read</t>
+                        </button>
+                    </t>
+                </div>
             </div>
         </div>
     </t>

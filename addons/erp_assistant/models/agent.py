@@ -97,8 +97,9 @@ access rights, so if a tool reports an access error, the user lacks that right.
 - You can only read records, and create or edit drafts. You cannot post,
   confirm, send, pay, cancel, archive or delete anything. Tell the user to do
   that themselves in Odoo.
-- If a tool says the assistant may not use an app or model, tell the user an
-  administrator can enable it in ERP Assistant > App access.
+- If a tool says to call request_app_access, call it with that app, the level
+  you need and a short reason. The chat shows a card where an administrator can
+  allow the app. Then stop and wait until the user says it is allowed.
 - Call describe_model before using a model's fields for the first time.
 - Reply briefly, in the user's language, as plain text: no Markdown formatting
   (no **, no # headings, no tables, no Markdown links). When listing things, use
@@ -151,6 +152,32 @@ class ErpAssistantAgent(models.AbstractModel):
                     "additionalProperties": False,
                 },
                 "method": "_tool_find_apps",
+            },
+            {
+                "name": "request_app_access",
+                "description": (
+                    "Ask the user to let the assistant use an app it may not use yet. The chat shows "
+                    "a card where an administrator can allow it with one click. Use it when a tool "
+                    "says to call request_app_access, then stop and wait for the user."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "app": {"type": "string", "description": "The app's technical name, e.g. 'sale_management'."},
+                        "level": {
+                            "type": "string",
+                            "enum": ["read", "draft"],
+                            "description": "read to look records up, draft to also propose new or edited drafts.",
+                        },
+                        "reason": {
+                            "type": "string",
+                            "description": "One short sentence, shown on the card: what you need the app for.",
+                        },
+                    },
+                    "required": ["app", "level", "reason"],
+                    "additionalProperties": False,
+                },
+                "method": "_tool_request_app_access",
             },
             {
                 "name": "describe_model",
@@ -303,10 +330,17 @@ class ErpAssistantAgent(models.AbstractModel):
         """Run one tool call. Returns ``(result_text, is_error)``; never raises."""
         spec = next((t for t in self._get_available_tools() if t["name"] == name), None)
         if not spec:
-            if any(t["name"] == name for t in self._get_tools()):
+            hidden = next((t for t in self._get_tools() if t["name"] == name), None)
+            if hidden:
+                app, level = hidden["access"]
+                model = arguments.get("model") if isinstance(arguments, dict) else None
+                access = self.env["erp.assistant.access"]
+                if not app and isinstance(model, str) and access._is_open(model):
+                    app = ", ".join(access._model_apps(model))
+                where = f"the app {app}" if app else "the app you need (find_apps gives its technical name)"
                 return (
-                    f"The assistant may not use the {name} tool. An administrator can enable the app "
-                    "in ERP Assistant > App access.",
+                    f"The assistant may not use the {name} tool. Call request_app_access for {where} "
+                    f"with level {level}.",
                     True,
                 )
             return f"Unknown tool: {name}", True
@@ -359,6 +393,24 @@ class ErpAssistantAgent(models.AbstractModel):
             order="sequence, shortdesc", limit=APPS_LIMIT,
         )
         return {"apps": self._apps_info(apps), "can_install": self.env.user.has_group("base.group_system")}
+
+    @api.model
+    def _tool_request_app_access(self, app, level, reason):
+        access = self.env["erp.assistant.access"]
+        if app not in access._installed_apps() or not access._app_models(app):
+            raise UserError(_("%s is not an installed app the assistant can be given access to.", app))
+        if level not in ("read", "draft"):
+            raise UserError(_("level must be read or draft."))
+        current = access._app_levels().get(app, "off")
+        if ACCESS_LEVELS.index(current) >= ACCESS_LEVELS.index(level):
+            return {"app": app, "status": "already_allowed", "level": current}
+        return {
+            "app": app,
+            "level": level,
+            "reason": clean_text(reason or "", 300),
+            "status": "card_shown",
+            "next": "Tell the user briefly why, then wait. Don't retry until the user says it is allowed.",
+        }
 
     @api.model
     def _apps_info(self, apps):
