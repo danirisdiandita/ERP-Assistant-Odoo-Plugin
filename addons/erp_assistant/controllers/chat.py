@@ -25,14 +25,14 @@ def _line(event):
     return (json.dumps(event) + "\n").encode()
 
 
-def _stream(dbname, uid, context, conversation_id, text):
+def _stream(dbname, uid, context, conversation_id, text, files):
     # Odoo closes the request's cursor before it sends the body, so the reply
     # runs in its own transaction: committed at the end, rolled back on an
     # error or when the browser disconnects mid-reply.
     with Registry(dbname).check_signaling().cursor() as cr:
         env = api.Environment(cr, uid, context)
         try:
-            for event in env["erp.assistant.conversation"]._chat_events(conversation_id, text):
+            for event in env["erp.assistant.conversation"]._chat_events(conversation_id, text, files):
                 yield _line(event)
         except UserError as e:
             cr.rollback()
@@ -52,7 +52,9 @@ class ErpAssistantChat(http.Controller):
         company_ids = _parse_company_ids(allowed_company_ids)
         if company_ids:
             context["allowed_company_ids"] = company_ids
-        body = _stream(request.db, request.env.uid, context, _parse_id(conversation_id), text)
+        # Read the uploads now: they are closed with the request, before the body is sent.
+        files = [(f.filename or "file", f.read()) for f in request.httprequest.files.getlist("files")]
+        body = _stream(request.db, request.env.uid, context, _parse_id(conversation_id), text, files)
         return request.make_response(body, headers=[
             ("Content-Type", "application/x-ndjson; charset=utf-8"),
             ("Cache-Control", "no-cache"),

@@ -6,3 +6,4 @@ from . import test_chat_api
 from . import test_connection
 from . import test_design_rules
 from . import test_chat_stream
+from . import test_chat_files

@@ -16,13 +16,34 @@ CURRENT_MODELS = {
 }
 
 
+def file_block(file):
+    if file["kind"] == "image":
+        source = {"type": "base64", "media_type": file["mimetype"], "data": file["data"]}
+        return {"type": "image", "source": source}
+    if file["kind"] == "pdf":
+        source = {"type": "base64", "media_type": "application/pdf", "data": file["data"]}
+    else:
+        source = {"type": "text", "media_type": "text/plain", "data": file["text"]}
+    return {"type": "document", "source": source, "title": file["name"]}
+
+
+def user_content(item):
+    files = item.get("files")
+    if not files:
+        return item["content"]
+    blocks = [file_block(f) for f in files]
+    if item["content"]:
+        blocks.append({"type": "text", "text": item["content"]})
+    return blocks
+
+
 def to_anthropic_messages(history):
     """Convert the neutral history into Messages API ``messages``."""
     messages = []
     for item in history:
         role = item["role"]
         if role == "user":
-            messages.append({"role": "user", "content": item["content"]})
+            messages.append({"role": "user", "content": user_content(item)})
         elif role == "assistant":
             if item.get("provider") == "anthropic" and item.get("raw"):
                 content = item["raw"]
