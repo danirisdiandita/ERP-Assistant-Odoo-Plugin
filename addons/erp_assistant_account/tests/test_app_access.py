@@ -6,7 +6,7 @@ from odoo.tests import new_test_user, tagged
 from odoo.addons.account.tests.common import AccountTestInvoicingCommon
 from odoo.addons.erp_assistant.tests.common import chat_agent, fake_provider, run_tool, text_turn, tool_turn
 
-READ_TOOLS = {"get_context", "describe_model", "search_records", "count_records", "group_records"}
+READ_TOOLS = {"find_apps", "get_context", "describe_model", "search_records", "count_records", "group_records"}
 DRAFT_TOOLS = {"create_draft", "update_draft"}
 
 
@@ -59,7 +59,7 @@ class TestAppAccess(AccountTestInvoicingCommon):
 
     def test_tools_follow_the_level(self):
         self.set_access("off")
-        self.assertEqual(self.tool_names(), {"get_context"})
+        self.assertEqual(self.tool_names(), {"find_apps", "get_context"})
         self.assert_refused("search_partners", query="a")
         self.set_access("read")
         self.assertEqual(self.tool_names(), READ_TOOLS | {"search_partners", "search_products"})

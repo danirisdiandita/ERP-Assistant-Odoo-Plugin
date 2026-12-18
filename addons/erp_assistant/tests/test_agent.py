@@ -26,6 +26,32 @@ class TestAgent(TransactionCase):
         self.assertFalse(is_error)
         self.assertEqual(json.loads(result)["user"], self.user.name)
 
+    def find_apps(self, query, agent=None):
+        result, is_error = (self.agent if agent is None else agent)._run_tool("find_apps", {"query": query})
+        self.assertFalse(is_error, result)
+        return json.loads(result)
+
+    def test_find_apps_links_an_installed_app_to_its_menu(self):
+        found = self.find_apps("ERP Assistant")
+        app = next(a for a in found["apps"] if a["name"] == "ERP Assistant")
+        self.assertTrue(app["installed"])
+        self.assertEqual(app["url"], f"/web#menu_id={self.env.ref('erp_assistant.erp_assistant_menu_root').id}")
+        self.assertFalse(found["can_install"])
+
+    def test_find_apps_links_a_missing_app_to_its_page_in_apps(self):
+        missing = self.env["ir.module.module"].search(
+            [("application", "=", True), ("state", "=", "uninstalled")], limit=1
+        )
+        found = self.find_apps(missing.shortdesc)
+        app = next(a for a in found["apps"] if a["name"] == missing.shortdesc)
+        self.assertFalse(app["installed"])
+        self.assertTrue(app["url"].startswith(f"/web#id={missing.id}&model=ir.module.module&view_type=form"))
+        admin_agent = self.agent.with_user(self.env.ref("base.user_admin"))
+        self.assertTrue(self.find_apps(missing.shortdesc, admin_agent)["can_install"])
+
+    def test_find_apps_needs_a_name(self):
+        self.assertTrue(self.agent._run_tool("find_apps", {"query": " "})[1])
+
     def test_unknown_tool_and_bad_arguments(self):
         self.assertEqual(self.agent._run_tool("nope", {}), ("Unknown tool: nope", True))
         self.assertTrue(self.agent._run_tool("get_context", {"x": 1})[1])

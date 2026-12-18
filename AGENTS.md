@@ -261,7 +261,8 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
    `name`, `description` (what it does *and when to use it*), `parameters`
    (JSON schema with `required` and `"additionalProperties": False`), `method`, and
    `access`: `("<app module>", "read" | "draft")`, or `(None, level)` for any app.
-   Without `access` the tool is always offered (only `get_context`). Tools the settings
+   Without `access` the tool is always offered (`get_context`, and `find_apps`, which
+   links an app's top menu, or its page in Apps when it isn't installed; the assistant never installs). Tools the settings
    don't allow are hidden from the model and refused by `_run_tool`.
 3. Implement `_tool_<name>(self, **args)` with `@api.model`. Return JSON-serializable
    data (ids, names, amounts, a `url` for created records). Raise `UserError` with an
