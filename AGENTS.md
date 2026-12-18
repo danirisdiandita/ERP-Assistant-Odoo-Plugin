@@ -165,7 +165,8 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
   view, and moves or removes sessions locally after a send or delete, so offsets
   stay aligned with the server's order. Sessions are `erp.assistant.conversation` records; the UI only sees
   `{id, name}` sessions and `{id, role, content, files}` messages (user, assistant text,
-  error), plus `{id, role: "action", action}` approval cards. Tool rows and empty
+  error), plus `{id, role: "action", action}` approval cards and `{id, role: "apps", apps, can_install}`
+  cards: each `find_apps` result, read again from the apps as they are now, under the reply that follows it. Tool rows and empty
   tool-call turns stay server-side.
   Until a provider is connected the chat is locked (composer, suggestions and
   "New chat" disabled; old sessions stay readable) and shows a **Connect AI**

@@ -1,3 +1,5 @@
+import json
+
 from odoo import Command, _, api, fields, models
 from odoo.exceptions import AccessError, UserError
 
@@ -67,16 +69,47 @@ class ErpAssistantConversation(models.Model):
         one is shown last, which is where its outcome will be appended."""
         self.ensure_one()
         messages = []
+        # Apps found by a tool show as cards under the reply that follows the call.
+        cards = []
         for msg in self.message_ids:
+            if msg.role == "tool" and msg.tool_name == "find_apps" and not msg.is_error:
+                cards += self._apps_card(msg)
+                continue
+            if msg.role == "user":
+                messages += cards
+                cards = []
             if msg.role == "action" and msg.action_id:
                 messages.append({"id": msg.id, "role": "action", "action": msg.action_id._card()})
             elif msg.role in CHAT_ROLES and (msg.content or msg.attachment_ids):
                 messages.append(
                     {"id": msg.id, "role": msg.role, "content": msg.content or "", "files": msg._chat_files()}
                 )
+                if msg.role == "assistant":
+                    messages += cards
+                    cards = []
+        messages += cards
         for action in self._pending_actions():
             messages.append({"id": f"action-{action.id}", "role": "action", "action": action._card()})
         return messages
+
+    def _apps_card(self, msg):
+        """The apps of a find_apps result as they are now, so the card shows an app
+        installed since and links to its menu."""
+        try:
+            found = json.loads(msg.content or "{}").get("apps") or []
+        except ValueError:
+            return []
+        names = [app.get("module") for app in found if isinstance(app, dict) and app.get("module")]
+        modules = self.env["ir.module.module"].search([("name", "in", names)])
+        modules = modules.sorted(lambda m: names.index(m.name))
+        if not modules:
+            return []
+        return [{
+            "id": f"apps-{msg.id}",
+            "role": "apps",
+            "apps": self.env["erp.assistant.agent"]._apps_info(modules),
+            "can_install": self.env.user.has_group("base.group_system"),
+        }]
 
     def _pending_actions(self):
         return self.env["erp.assistant.action"].search([("conversation_id", "=", self.id), ("state", "=", "pending")])
