@@ -164,12 +164,21 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
   thread). The sidebar loads the next page of sessions when its end scrolls into
   view, and moves or removes sessions locally after a send or delete, so offsets
   stay aligned with the server's order. Sessions are `erp.assistant.conversation` records; the UI only sees
-  `{id, name}` sessions and `{id, role, content}` messages (user, assistant text,
+  `{id, name}` sessions and `{id, role, content, files}` messages (user, assistant text,
   error), plus `{id, role: "action", action}` approval cards. Tool rows and empty
   tool-call turns stay server-side.
   Until a provider is connected the chat is locked (composer, suggestions and
   "New chat" disabled; old sessions stay readable) and shows a **Connect AI**
   button for admins, or a notice for other users. The button opens the settings page.
+- **Files**: the composer takes files from a paperclip, drag and drop, or paste, and
+  the stream POST sends them as multipart `files`. `check_files` in `models/message.py`
+  refuses a message before anything is stored, unless every file is one the model can read:
+  at most `MAX_FILES` of `MAX_FILE_BYTES`, kind sniffed from the bytes (`FILE_KINDS`: image,
+  PDF, or UTF-8 text). They are `ir.attachment`s on the conversation, so they share its
+  access and are deleted with it, linked to the user message by `attachment_ids`.
+  `_history` replays them on every turn as `files` (see `providers/base.py`); each adapter
+  sends its native image, PDF or text input, and text is cut at `MAX_FILE_TEXT`. The system
+  prompt treats file contents as untrusted data.
 - **Streaming**: every reply streams. `controllers/chat.py` answers the POST with
   newline-delimited JSON from `conversation._chat_events()`: `session`, `text`
   pieces, `tool` (a status while a tool runs), then `done` with the saved

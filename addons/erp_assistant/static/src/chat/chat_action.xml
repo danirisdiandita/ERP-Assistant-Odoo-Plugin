@@ -53,7 +53,11 @@
                 </Dropdown>
             </aside>
 
-            <main class="o_erp_assistant_main">
+            <main class="o_erp_assistant_main" t-on-dragover="onDragOver" t-on-dragleave="onDragLeave" t-on-drop="onDrop">
+                <div t-if="state.dragging" class="o_erp_assistant_drop">
+                    <i class="fa fa-paperclip" aria-hidden="true"/>
+                    <span>Drop files to add them to your message</span>
+                </div>
                 <div t-if="!state.messages.length" class="o_erp_assistant_empty">
                     <h1 class="o_erp_assistant_heading">What do you want me to do?</h1>
                     <t t-call="erp_assistant.ChatAction.Connect"/>
@@ -77,14 +81,22 @@
                                         <t t-set="action" t-value="message.action"/>
                                     </t>
                                 </t>
-                                <div t-else="" t-attf-class="o_erp_assistant_message o_erp_assistant_message_{{ message.role }}">
-                                    <i t-if="message.role === 'error'" class="fa fa-exclamation-triangle me-2" aria-hidden="true"/>
-                                    <div class="o_erp_assistant_content">
-                                        <t t-call="erp_assistant.ChatAction.Text">
-                                            <t t-set="content" t-value="message.content"/>
+                                <t t-else="">
+                                    <div t-if="message.files?.length" class="o_erp_assistant_files o_erp_assistant_sent_files">
+                                        <t t-foreach="message.files" t-as="file" t-key="file_index"
+                                           t-call="erp_assistant.ChatAction.File">
+                                            <t t-set="view" t-value="fileView(file)"/>
                                         </t>
                                     </div>
-                                </div>
+                                    <div t-if="message.content" t-attf-class="o_erp_assistant_message o_erp_assistant_message_{{ message.role }}">
+                                        <i t-if="message.role === 'error'" class="fa fa-exclamation-triangle me-2" aria-hidden="true"/>
+                                        <div class="o_erp_assistant_content">
+                                            <t t-call="erp_assistant.ChatAction.Text">
+                                                <t t-set="content" t-value="message.content"/>
+                                            </t>
+                                        </div>
+                                    </div>
+                                </t>
                             </t>
                             <div t-if="state.sending" class="o_erp_assistant_message o_erp_assistant_message_assistant o_erp_assistant_live">
                                 <div t-if="state.live.text" class="o_erp_assistant_content">
@@ -119,6 +131,23 @@
                 <t t-set="label" t-value="segment.value"/>
             </t>
         </t>
+    </t>
+
+    <t t-name="erp_assistant.ChatAction.File">
+        <a t-attf-class="o_erp_assistant_file o_erp_assistant_file_{{ view.kind }}" t-att-href="view.href"
+           target="_blank" rel="noopener noreferrer" t-att-title="view.name">
+            <img t-if="view.kind === 'image'" t-att-src="view.src" t-att-alt="view.name"/>
+            <t t-else="">
+                <span class="o_erp_assistant_file_icon">
+                    <i t-attf-class="fa {{ view.kind === 'pdf' ? 'fa-file-pdf-o' : 'fa-file-text-o' }}" aria-hidden="true"/>
+                </span>
+                <span class="o_erp_assistant_file_label">
+                    <span class="o_erp_assistant_file_name" t-esc="view.name"/>
+                    <span t-if="view.kind === 'pdf'" class="o_erp_assistant_file_type">PDF</span>
+                    <span t-else="" class="o_erp_assistant_file_type">Text</span>
+                </span>
+            </t>
+        </a>
     </t>
 
     <t t-name="erp_assistant.ChatAction.Link">
@@ -195,12 +224,33 @@
     <t t-name="erp_assistant.ChatAction.Composer">
         <form class="o_erp_assistant_composer" t-att-class="{ o_erp_assistant_locked: isLocked }"
               t-on-submit.prevent="() => this.send()">
-            <textarea t-ref="composer" rows="1" t-att-placeholder="composerPlaceholder"
-                      t-att-disabled="isLocked" t-model="state.draft" t-on-keydown="onComposerKeydown"/>
-            <button type="submit" class="o_erp_assistant_send" title="Send" aria-label="Send"
-                    t-att-disabled="!canSend">
-                <i class="fa fa-arrow-up" aria-hidden="true"/>
-            </button>
+            <div t-if="state.files.length" class="o_erp_assistant_files o_erp_assistant_pending_files">
+                <div t-foreach="state.files" t-as="pending" t-key="pending.key" class="o_erp_assistant_pending_file">
+                    <t t-call="erp_assistant.ChatAction.File">
+                        <t t-set="view" t-value="pending"/>
+                    </t>
+                    <button type="button" class="o_erp_assistant_file_remove" t-att-disabled="state.sending"
+                            t-att-title="'Remove ' + pending.name" t-att-aria-label="'Remove ' + pending.name"
+                            t-on-click="() => this.removeFile(pending)">
+                        <i class="fa fa-times" aria-hidden="true"/>
+                    </button>
+                </div>
+            </div>
+            <div class="o_erp_assistant_composer_row">
+                <button type="button" class="o_erp_assistant_attach" title="Attach files" aria-label="Attach files"
+                        t-att-disabled="isLocked or state.sending" t-on-click="openFilePicker">
+                    <i class="fa fa-paperclip" aria-hidden="true"/>
+                </button>
+                <input type="file" multiple="multiple" class="d-none" t-ref="fileInput" t-att-accept="fileAccept"
+                       t-on-change="onFilesPicked"/>
+                <textarea t-ref="composer" rows="1" t-att-placeholder="composerPlaceholder"
+                          t-att-disabled="isLocked" t-model="state.draft" t-on-keydown="onComposerKeydown"
+                          t-on-paste="onComposerPaste"/>
+                <button type="submit" class="o_erp_assistant_send" title="Send" aria-label="Send"
+                        t-att-disabled="!canSend">
+                    <i class="fa fa-arrow-up" aria-hidden="true"/>
+                </button>
+            </div>
         </form>
     </t>
 </templates>

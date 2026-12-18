@@ -1,7 +1,9 @@
 from dataclasses import dataclass, field
 
 # Neutral history format passed to every adapter (a list of dicts):
-#   {"role": "user", "content": str}
+#   {"role": "user", "content": str, "files": [file, ...]}
+#     file: {"name", "kind": "image" | "pdf" | "text", "mimetype",
+#            "data": base64 str (image, pdf) | "text": str (text)}
 #   {"role": "assistant", "content": str, "tool_calls": [{"id", "name", "arguments"}],
 #    "provider": str, "raw": provider-native content or None}
 #   {"role": "tool", "tool_call_id": str, "name": str, "content": str, "is_error": bool}

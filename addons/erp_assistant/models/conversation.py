@@ -1,8 +1,9 @@
-from odoo import _, api, fields, models
+from odoo import Command, _, api, fields, models
 from odoo.exceptions import AccessError, UserError
 
 from ..providers import ProviderError, get_provider, resolve_api_key
 from .action import CONVERSATION_KEY
+from .message import check_files
 
 MAX_STEPS = 10
 SESSION_PAGE = 30
@@ -69,8 +70,10 @@ class ErpAssistantConversation(models.Model):
         for msg in self.message_ids:
             if msg.role == "action" and msg.action_id:
                 messages.append({"id": msg.id, "role": "action", "action": msg.action_id._card()})
-            elif msg.role in CHAT_ROLES and msg.content:
-                messages.append({"id": msg.id, "role": msg.role, "content": msg.content})
+            elif msg.role in CHAT_ROLES and (msg.content or msg.attachment_ids):
+                messages.append(
+                    {"id": msg.id, "role": msg.role, "content": msg.content or "", "files": msg._chat_files()}
+                )
         for action in self._pending_actions():
             messages.append({"id": f"action-{action.id}", "role": "action", "action": action._card()})
         return messages
@@ -79,15 +82,16 @@ class ErpAssistantConversation(models.Model):
         return self.env["erp.assistant.action"].search([("conversation_id", "=", self.id), ("state", "=", "pending")])
 
     @api.model
-    def send_chat_message(self, conversation_id, text):
+    def send_chat_message(self, conversation_id, text, files=()):
         """Send a message and wait for the whole reply; returns ``{session, messages}``."""
-        for event in self._chat_events(conversation_id, text):
+        for event in self._chat_events(conversation_id, text, files):
             pass
         return {"session": event["session"], "messages": event["messages"]}
 
     @api.model
-    def _chat_events(self, conversation_id, text):
-        """Send a message and yield the reply as it is made. Events:
+    def _chat_events(self, conversation_id, text, files=()):
+        """Send a message, with ``files`` as ``(name, bytes)`` pairs, and yield the
+        reply as it is made. Events:
 
         ``{"type": "session", "session"}`` once the message is stored,
         ``{"type": "text", "text"}`` for each piece of the reply,
@@ -95,8 +99,10 @@ class ErpAssistantConversation(models.Model):
         ``{"type": "done", "session", "messages"}`` with the saved chat.
         """
         text = (text or "").strip()
-        if not text:
+        files = list(files)
+        if not text and not files:
             raise UserError(_("Type a message first."))
+        check_files(files)
         status = self.env["erp.assistant.connection"].get_status()
         if not status["connected"]:
             raise UserError(_("No AI provider is connected. Use the Connect AI button to connect one."))
@@ -106,10 +112,14 @@ class ErpAssistantConversation(models.Model):
         conversation.ensure_one()
         # Always write, even with no values: it bumps write_date so the session
         # moves to the top of the list, and checks write access to the record.
-        conversation.write({} if conversation.message_ids else {"name": text[:60]})
+        conversation.write({} if conversation.message_ids else {"name": (text or files[0][0])[:60]})
         for action in conversation._pending_actions():
             action._close("expired")
-        conversation._add_message("user", content=text)
+        attachments = self.env["ir.attachment"].create([
+            {"name": name, "raw": raw, "res_model": self._name, "res_id": conversation.id}
+            for name, raw in files
+        ])
+        conversation._add_message("user", content=text, attachment_ids=[Command.set(attachments.ids)])
         yield {"type": "session", "session": conversation._chat_session()}
         yield from conversation._run_agent()
         yield {
@@ -192,7 +202,11 @@ class ErpAssistantConversation(models.Model):
             if msg.role == "action":
                 notes.append(msg.content or "")
             elif msg.role == "user":
-                history.append({"role": "user", "content": "\n\n".join([*notes, msg.content or ""])})
+                history.append({
+                    "role": "user",
+                    "content": "\n\n".join(filter(None, [*notes, msg.content])),
+                    "files": msg._history_files(),
+                })
                 notes = []
             elif msg.role == "assistant":
                 history.append({

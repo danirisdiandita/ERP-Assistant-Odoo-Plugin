@@ -1,6 +1,6 @@
 /** @odoo-module **/
 
-import { Component, onWillStart, useEffect, useRef, useState } from "@odoo/owl";
+import { Component, onWillDestroy, onWillStart, useEffect, useRef, useState } from "@odoo/owl";
 import { _t } from "@web/core/l10n/translation";
 import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
 import { Dropdown } from "@web/core/dropdown/dropdown";
@@ -16,6 +16,23 @@ const STREAM_URL = "/erp_assistant/chat/stream";
 const MAX_COMPOSER_HEIGHT = 200;
 // Keep following a streaming reply while the thread is within this many pixels of its end.
 const FOLLOW_DISTANCE = 120;
+// Mirrors check_files in models/message.py, which has the final say: it sniffs each file's bytes.
+const MAX_FILES = 5;
+const MAX_FILE_MB = 5;
+const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+const TEXT_EXTENSIONS = ["txt", "csv", "tsv", "md", "json", "xml", "log"];
+const FILE_ACCEPT = [...IMAGE_TYPES, "application/pdf", "text/*", ...TEXT_EXTENSIONS.map((ext) => `.${ext}`)].join(",");
+
+function fileKind(file) {
+    if (IMAGE_TYPES.includes(file.type)) {
+        return "image";
+    }
+    if (file.type === "application/pdf") {
+        return "pdf";
+    }
+    const extension = file.name.split(".").pop().toLowerCase();
+    return file.type.startsWith("text/") || TEXT_EXTENSIONS.includes(extension) ? "text" : null;
+}
 
 /**
  * Reads a newline-delimited JSON response and calls onEvent for each event.
@@ -46,6 +63,7 @@ export class ChatAction extends Component {
     static props = { ...standardActionServiceProps };
 
     toSegments = toSegments;
+    fileAccept = FILE_ACCEPT;
 
     setup() {
         this.orm = useService("orm");
@@ -61,6 +79,10 @@ export class ChatAction extends Component {
             activeId: false,
             messages: [],
             draft: "",
+            // Files picked for the next message: {key, file, name, kind, src}; src previews an image.
+            files: [],
+            // Files are being dragged over the chat.
+            dragging: false,
             sending: false,
             // The reply being streamed while sending: its text so far and the tool running, if any.
             live: null,
@@ -71,6 +93,9 @@ export class ChatAction extends Component {
         this.threadRef = useRef("thread");
         this.sessionsEndRef = useRef("sessionsEnd");
         this.composerRef = useRef("composer");
+        this.fileInputRef = useRef("fileInput");
+        this.nextFileKey = 1;
+        onWillDestroy(() => this.releaseFiles(this.state.files));
         this.suggestions = [
             { icon: "fa-file-text-o", text: _t("Create an invoice for Azure Interior: 5 desks at 150") },
             { icon: "fa-user-o", text: _t("Find customer Deco Addict") },
@@ -139,7 +164,7 @@ export class ChatAction extends Component {
     }
 
     get canSend() {
-        return Boolean(this.state.draft.trim()) && !this.state.sending && !this.isLocked;
+        return Boolean(this.state.draft.trim() || this.state.files.length) && !this.state.sending && !this.isLocked;
     }
 
     get composerPlaceholder() {
@@ -193,6 +218,8 @@ export class ChatAction extends Component {
         this.state.activeId = false;
         this.state.messages = [];
         this.state.draft = "";
+        this.releaseFiles(this.state.files);
+        this.state.files = [];
         this.composerRef.el?.focus();
     }
 
@@ -243,7 +270,8 @@ export class ChatAction extends Component {
 
     async send(text = this.state.draft) {
         text = text.trim();
-        if (!text || this.state.sending || this.isLocked) {
+        const files = this.state.files;
+        if ((!text && !files.length) || this.state.sending || this.isLocked) {
             return;
         }
         const previousMessages = this.state.messages;
@@ -251,11 +279,15 @@ export class ChatAction extends Component {
         this.state.sending = true;
         this.state.live = { text: "", tool: "" };
         this.state.draft = "";
-        this.state.messages = [...previousMessages, { id: `pending-${Date.now()}`, role: "user", content: text }];
+        this.state.files = [];
+        this.state.messages = [
+            ...previousMessages,
+            { id: `pending-${Date.now()}`, role: "user", content: text, files },
+        ];
         let result = null;
         let failure = _t("The reply was interrupted. Please try again.");
         try {
-            const response = await fetch(STREAM_URL, { method: "POST", body: this.streamForm(text) });
+            const response = await fetch(STREAM_URL, { method: "POST", body: this.streamForm(text, files) });
             if (!response.ok || !response.headers.get("Content-Type")?.includes("ndjson")) {
                 throw new Error("Unexpected response");
             }
@@ -278,6 +310,7 @@ export class ChatAction extends Component {
             // Nothing was saved: the server rolls back a reply that did not finish.
             this.state.messages = previousMessages;
             this.state.draft = text;
+            this.state.files = files;
             this.notification.add(failure, { type: "danger" });
             if (!previousActiveId && this.state.activeId) {
                 this.removeSession(this.state.activeId);
@@ -285,15 +318,19 @@ export class ChatAction extends Component {
             this.state.activeId = previousActiveId;
             return;
         }
+        this.releaseFiles(files);
         this.state.activeId = result.session.id;
         this.state.messages = result.messages;
         this.state.sessions = [result.session, ...this.state.sessions.filter((s) => s.id !== result.session.id)];
     }
 
-    streamForm(text) {
+    streamForm(text, files) {
         const form = new FormData();
         form.append("csrf_token", odoo.csrf_token);
         form.append("text", text);
+        for (const { file } of files) {
+            form.append("files", file);
+        }
         form.append("conversation_id", this.state.activeId || "");
         form.append("allowed_company_ids", JSON.stringify(this.user.context.allowed_company_ids || []));
         return form;
@@ -315,6 +352,106 @@ export class ChatAction extends Component {
             live.text += event.text;
         } else if (event.type === "tool") {
             live.tool = event.name;
+        }
+    }
+
+    addFiles(fileList) {
+        if (this.isLocked || this.state.sending) {
+            return;
+        }
+        const added = [];
+        for (const file of fileList) {
+            const kind = fileKind(file);
+            if (!kind) {
+                this.notification.add(
+                    _t("%s can't be read. Attach images (PNG, JPEG, GIF, WebP), PDFs or text files such as TXT or CSV.", file.name),
+                    { type: "warning" }
+                );
+            } else if (file.size > MAX_FILE_MB * 1024 * 1024) {
+                this.notification.add(_t("%s is larger than %s MB.", file.name, MAX_FILE_MB), { type: "warning" });
+            } else if (!file.size) {
+                this.notification.add(_t("%s is empty.", file.name), { type: "warning" });
+            } else if (this.state.files.length + added.length >= MAX_FILES) {
+                this.notification.add(_t("Attach at most %s files to one message.", MAX_FILES), { type: "warning" });
+                break;
+            } else {
+                const src = kind === "image" ? URL.createObjectURL(file) : null;
+                added.push({ key: this.nextFileKey++, file, name: file.name, kind, src });
+            }
+        }
+        this.state.files = [...this.state.files, ...added];
+        this.composerRef.el?.focus();
+    }
+
+    removeFile(pending) {
+        this.releaseFiles([pending]);
+        this.state.files = this.state.files.filter((file) => file.key !== pending.key);
+        this.composerRef.el?.focus();
+    }
+
+    releaseFiles(files) {
+        for (const file of files) {
+            if (file.src) {
+                URL.revokeObjectURL(file.src);
+            }
+        }
+    }
+
+    /**
+     * How a file chip shows a file: one picked in the composer already is a view;
+     * a sent one ({id, name, mimetype}) is served by Odoo.
+     */
+    fileView(file) {
+        if (!file.mimetype) {
+            return file;
+        }
+        const kind = file.mimetype.startsWith("image/") ? "image" : file.mimetype === "application/pdf" ? "pdf" : "text";
+        return {
+            name: file.name,
+            kind,
+            src: kind === "image" ? `/web/image/${file.id}` : null,
+            href: `/web/content/${file.id}`,
+        };
+    }
+
+    openFilePicker() {
+        this.fileInputRef.el?.click();
+    }
+
+    onFilesPicked(ev) {
+        this.addFiles(ev.target.files);
+        ev.target.value = "";
+    }
+
+    onComposerPaste(ev) {
+        if (ev.clipboardData?.files.length) {
+            ev.preventDefault();
+            this.addFiles(ev.clipboardData.files);
+        }
+    }
+
+    hasDraggedFiles(ev) {
+        return ev.dataTransfer?.types.includes("Files") && !this.isLocked && !this.state.sending;
+    }
+
+    onDragOver(ev) {
+        if (this.hasDraggedFiles(ev)) {
+            ev.preventDefault();
+            this.state.dragging = true;
+        }
+    }
+
+    onDragLeave(ev) {
+        if (!ev.currentTarget.contains(ev.relatedTarget)) {
+            this.state.dragging = false;
+        }
+    }
+
+    onDrop(ev) {
+        this.state.dragging = false;
+        if (this.hasDraggedFiles(ev)) {
+            ev.preventDefault();
+            this.addFiles(ev.dataTransfer.files);
         }
     }
 

@@ -138,6 +138,7 @@
     }
 
     .o_erp_assistant_main {
+        position: relative;
         display: flex;
         flex-direction: column;
         flex: 1 1 auto;
@@ -170,9 +171,9 @@
 
     .o_erp_assistant_composer {
         display: flex;
-        align-items: flex-end;
+        flex-direction: column;
         gap: 0.5rem;
-        padding: 0.6rem 0.6rem 0.6rem 1.25rem;
+        padding: 0.6rem;
         border: 1px solid $border-color;
         border-radius: 1.75rem;
         background-color: $o-view-background-color;
@@ -191,6 +192,12 @@
             }
         }
 
+        .o_erp_assistant_composer_row {
+            display: flex;
+            align-items: flex-end;
+            gap: 0.25rem;
+        }
+
         textarea {
             flex: 1 1 auto;
             align-self: center;
@@ -203,6 +210,155 @@
             color: inherit;
             font-size: 1rem;
             line-height: 1.5;
+        }
+    }
+
+    .o_erp_assistant_attach {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: 0 0 2.25rem;
+        height: 2.25rem;
+        border: 0;
+        border-radius: 50%;
+        background: transparent;
+        color: $o-main-text-color;
+        font-size: 1.1rem;
+
+        &:hover:not(:disabled) {
+            background-color: $o-gray-200;
+        }
+
+        &:disabled {
+            opacity: 0.3;
+            cursor: default;
+        }
+    }
+
+    .o_erp_assistant_files {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+    }
+
+    .o_erp_assistant_sent_files {
+        align-self: flex-end;
+        justify-content: flex-end;
+        max-width: 75%;
+    }
+
+    .o_erp_assistant_sent_files + .o_erp_assistant_message_user {
+        margin-top: -0.75rem;
+    }
+
+    .o_erp_assistant_pending_file {
+        position: relative;
+
+        &:hover .o_erp_assistant_file_remove,
+        &:focus-within .o_erp_assistant_file_remove {
+            opacity: 1;
+        }
+    }
+
+    .o_erp_assistant_file_remove {
+        position: absolute;
+        top: -0.4rem;
+        right: -0.4rem;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 1.35rem;
+        height: 1.35rem;
+        padding: 0;
+        border: 2px solid $o-view-background-color;
+        border-radius: 50%;
+        background-color: $o-main-text-color;
+        color: $o-view-background-color;
+        font-size: 0.7rem;
+        opacity: 0.85;
+    }
+
+    .o_erp_assistant_file {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+        height: 3.5rem;
+        border: 1px solid $border-color;
+        border-radius: 0.75rem;
+        background-color: $o-view-background-color;
+        color: inherit;
+        text-decoration: none;
+        overflow: hidden;
+
+        &[href]:hover {
+            border-color: $o-gray-400;
+        }
+
+        img {
+            width: 3.5rem;
+            height: 100%;
+            object-fit: cover;
+        }
+    }
+
+    .o_erp_assistant_file_pdf,
+    .o_erp_assistant_file_text {
+        max-width: 15rem;
+        padding: 0 0.85rem 0 0.5rem;
+    }
+
+    .o_erp_assistant_file_icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: 0 0 2.25rem;
+        height: 2.25rem;
+        border-radius: 0.5rem;
+        background-color: $o-gray-600;
+        color: $o-view-background-color;
+        font-size: 1.1rem;
+    }
+
+    .o_erp_assistant_file_pdf .o_erp_assistant_file_icon {
+        background-color: $danger;
+    }
+
+    .o_erp_assistant_file_label {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        line-height: 1.3;
+    }
+
+    .o_erp_assistant_file_name {
+        overflow: hidden;
+        font-weight: 500;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .o_erp_assistant_file_type {
+        color: $o-gray-600;
+        font-size: 0.85em;
+    }
+
+    .o_erp_assistant_drop {
+        position: absolute;
+        inset: 0.75rem;
+        z-index: 10;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 0.75rem;
+        border: 2px dashed $o-gray-400;
+        border-radius: 1.25rem;
+        background-color: rgba($o-view-background-color, 0.92);
+        font-size: 1.1rem;
+        pointer-events: none;
+
+        .fa {
+            font-size: 2rem;
         }
     }
 

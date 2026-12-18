@@ -8,13 +8,32 @@ TIMEOUT_SECONDS = 120
 LABELS = {"openai": "OpenAI", "openrouter": "OpenRouter"}
 
 
+def file_part(file):
+    if file["kind"] == "image":
+        return {"type": "image_url", "image_url": {"url": f"data:{file['mimetype']};base64,{file['data']}"}}
+    if file["kind"] == "pdf":
+        data = f"data:application/pdf;base64,{file['data']}"
+        return {"type": "file", "file": {"filename": file["name"], "file_data": data}}
+    return {"type": "text", "text": f"File {file['name']}:\n{file['text']}"}
+
+
+def user_content(item):
+    files = item.get("files")
+    if not files:
+        return item["content"]
+    parts = [file_part(f) for f in files]
+    if item["content"]:
+        parts.append({"type": "text", "text": item["content"]})
+    return parts
+
+
 def to_openai_messages(system, history):
     """Convert the neutral history into Chat Completions ``messages``."""
     messages = [{"role": "system", "content": system}]
     for item in history:
         role = item["role"]
         if role == "user":
-            messages.append({"role": "user", "content": item["content"]})
+            messages.append({"role": "user", "content": user_content(item)})
         elif role == "assistant":
             calls = item.get("tool_calls") or []
             if not item.get("content") and not calls:
