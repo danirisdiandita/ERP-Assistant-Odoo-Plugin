@@ -524,6 +524,59 @@
         }
     }
 
+    .o_erp_assistant_apps {
+        align-self: stretch;
+        border: 1px solid $border-color;
+        border-radius: 0.75rem;
+        background-color: $o-view-background-color;
+    }
+
+    .o_erp_assistant_app {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        padding: 0.85rem 1.25rem;
+
+        & + & {
+            border-top: 1px solid $border-color;
+        }
+    }
+
+    .o_erp_assistant_app_icon {
+        flex: 0 0 2.75rem;
+        width: 2.75rem;
+        height: 2.75rem;
+        border-radius: 0.6rem;
+    }
+
+    .o_erp_assistant_app_text {
+        flex: 1 1 auto;
+        min-width: 0;
+        line-height: 1.4;
+    }
+
+    .o_erp_assistant_app_name {
+        font-weight: 600;
+    }
+
+    .o_erp_assistant_app_summary,
+    .o_erp_assistant_app_state {
+        font-size: 0.9em;
+    }
+
+    .o_erp_assistant_app_summary {
+        color: $o-gray-600;
+    }
+
+    .o_erp_assistant_app_state {
+        margin-top: 0.15rem;
+    }
+
+    .o_erp_assistant_app_open {
+        flex: 0 0 auto;
+        white-space: nowrap;
+    }
+
     .o_erp_assistant_action_title {
         font-weight: 600;
         overflow-wrap: anywhere;

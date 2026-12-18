@@ -49,6 +49,17 @@ class TestAgent(TransactionCase):
         admin_agent = self.agent.with_user(self.env.ref("base.user_admin"))
         self.assertTrue(self.find_apps(missing.shortdesc, admin_agent)["can_install"])
 
+    def test_found_apps_show_as_a_card_under_the_reply(self):
+        turns = [tool_turn("find_apps", {"query": "ERP Assistant"}), text_turn("It is the card below.")]
+        with fake_provider(self.env, turns):
+            messages = self.send("Where is ERP Assistant?")["messages"]
+        self.assertEqual([m["role"] for m in messages], ["user", "assistant", "apps"])
+        app = next(a for a in messages[2]["apps"] if a["module"] == "erp_assistant")
+        self.assertTrue(app["installed"])
+        self.assertEqual(app["url"], f"/web#menu_id={self.env.ref('erp_assistant.erp_assistant_menu_root').id}")
+        self.assertEqual(app["icon"], "/erp_assistant/static/description/icon.png")
+        self.assertFalse(messages[2]["can_install"])
+
     def test_find_apps_needs_a_name(self):
         self.assertTrue(self.agent._run_tool("find_apps", {"query": " "})[1])
 

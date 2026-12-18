@@ -81,6 +81,9 @@
                                         <t t-set="action" t-value="message.action"/>
                                     </t>
                                 </t>
+                                <t t-elif="message.role === 'apps'" t-call="erp_assistant.ChatAction.Apps">
+                                    <t t-set="card" t-value="message"/>
+                                </t>
                                 <t t-else="">
                                     <div t-if="message.files?.length" class="o_erp_assistant_files o_erp_assistant_sent_files">
                                         <t t-foreach="message.files" t-as="file" t-key="file_index"
@@ -148,6 +151,29 @@
                 </span>
             </t>
         </a>
+    </t>
+
+    <t t-name="erp_assistant.ChatAction.Apps">
+        <div class="o_erp_assistant_apps">
+            <div t-foreach="card.apps" t-as="app" t-key="app.module" class="o_erp_assistant_app">
+                <img t-att-src="app.icon" alt="" class="o_erp_assistant_app_icon"/>
+                <div class="o_erp_assistant_app_text">
+                    <div class="o_erp_assistant_app_name" t-esc="app.name"/>
+                    <div t-if="app.summary" class="o_erp_assistant_app_summary" t-esc="app.summary"/>
+                    <div t-if="app.installed" class="o_erp_assistant_app_state text-success">
+                        <i class="fa fa-check-circle me-1" aria-hidden="true"/>Installed
+                    </div>
+                    <div t-elif="card.can_install" class="o_erp_assistant_app_state text-muted">
+                        <i class="fa fa-download me-1" aria-hidden="true"/>Not installed. Open it in Apps and click Install.
+                    </div>
+                    <div t-else="" class="o_erp_assistant_app_state text-muted">
+                        <i class="fa fa-lock me-1" aria-hidden="true"/>Not installed. Ask an administrator to install it.
+                    </div>
+                </div>
+                <a t-if="app.installed" t-att-href="app.url" class="btn btn-primary o_erp_assistant_app_open">Open app</a>
+                <a t-else="" t-att-href="app.url" class="btn btn-secondary o_erp_assistant_app_open">Open in Apps</a>
+            </div>
+        </div>
     </t>
 
     <t t-name="erp_assistant.ChatAction.Link">
