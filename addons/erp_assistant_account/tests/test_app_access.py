@@ -79,8 +79,16 @@ class TestAppAccess(AccountTestInvoicingCommon):
         with self.assertRaises(AccessError):
             self.env["erp.assistant.access"].with_user(user).allow_app("account", "draft")
 
-        self.assertEqual(self.env["erp.assistant.access"].allow_app("account", "draft"), "draft")
+        foreign = conversation.with_user(user).create({})
+        with self.assertRaises(AccessError):
+            self.env["erp.assistant.access"].allow_app("account", "draft", foreign.id)
+        self.assertEqual(self.env["erp.assistant.access"].allow_app("account", "draft", chat.id), "draft")
         self.assertEqual(chat.get_chat_messages()[-1]["level"], "draft")
+        with fake_provider(self.env, [text_turn("Drafting the invoice now.")]) as provider:
+            messages = conversation.send_chat_message(chat.id, "")["messages"]
+        self.assertEqual(provider.calls[0][-1]["content"],
+                         "[App access] The user allowed the app account at level draft. Continue the task.")
+        self.assertEqual(messages[-1]["content"], "Drafting the invoice now.")
         self.assertEqual(self.env["erp.assistant.access"].allow_app("account", "read"), "draft")
         self.assertIn("create_draft", self.tool_names())
 

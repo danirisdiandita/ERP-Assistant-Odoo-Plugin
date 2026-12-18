@@ -75,6 +75,33 @@ class TestChatApi(TransactionCase):
             with self.subTest(text=text), self.assertRaises(UserError):
                 self.Conversation.send_chat_message(False, text)
 
+    def test_empty_send_continues_only_after_a_decision(self):
+        conversation = self.Conversation.create({})
+        conversation._add_message("user", content="Make a draft")
+        conversation._add_message("assistant", content="Approve it below.", provider="anthropic", raw=None)
+        with self.assertRaises(UserError):
+            self.Conversation.send_chat_message(conversation.id, "")
+
+        note = "[Approval] The user approved: X. Result: X /web#id=1"
+        conversation._add_message("action", content=note)
+        with fake_provider(self.env, [text_turn("Next, the product.")]) as provider:
+            messages = self.Conversation.send_chat_message(conversation.id, "")["messages"]
+        self.assertEqual(
+            [(m["role"], m["content"]) for m in messages],
+            [("user", "Make a draft"), ("assistant", "Approve it below."), ("assistant", "Next, the product.")],
+        )
+        self.assertEqual(provider.calls[0][-1], {"role": "user", "content": note})
+        with self.assertRaises(UserError):
+            self.Conversation.send_chat_message(conversation.id, "")
+
+        conversation._add_message("user", content="Thanks")
+        history = conversation._history()
+        self.assertEqual([m["role"] for m in history], ["user", "assistant", "user", "assistant", "user"])
+        self.assertEqual((history[2]["content"], history[4]["content"]), (note, "Thanks"))
+        self.assertEqual(
+            [m["role"] for m in to_anthropic_messages(history)], ["user", "assistant", "user", "assistant", "user"]
+        )
+
     def test_cannot_send_to_another_users_session(self):
         foreign = self.Conversation.with_user(self.other).create({})
         with self.assertRaises(AccessError):

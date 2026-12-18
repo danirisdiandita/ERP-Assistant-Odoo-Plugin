@@ -245,9 +245,7 @@ export class ChatAction extends Component {
         } finally {
             this.state.deciding = null;
         }
-        if (sessionId === this.state.activeId) {
-            this.state.messages = await this.orm.call(MODEL, "get_chat_messages", [[sessionId]]);
-        }
+        await this.resume(sessionId);
     }
 
     isAccessAllowed(card) {
@@ -265,17 +263,28 @@ export class ChatAction extends Component {
         const sessionId = this.state.activeId;
         this.state.allowing = card.id;
         try {
-            await this.orm.call("erp.assistant.access", "allow_app", [card.app, level]);
+            await this.orm.call("erp.assistant.access", "allow_app", [card.app, level, sessionId]);
         } finally {
             this.state.allowing = null;
         }
-        if (sessionId === this.state.activeId) {
-            this.state.messages = await this.orm.call(MODEL, "get_chat_messages", [[sessionId]]);
-        }
+        await this.resume(sessionId);
     }
 
-    continueAfterAccess(card) {
-        return this.send(_t("I allowed %s. Please continue.", card.name));
+    /** The assistant carries on after a decision on one of its cards. */
+    async resume(sessionId) {
+        if (sessionId !== this.state.activeId) {
+            return;
+        }
+        this.state.messages = await this.orm.call(MODEL, "get_chat_messages", [[sessionId]]);
+        if (this.state.sending || sessionId !== this.state.activeId) {
+            return;
+        }
+        const { result, failure } = await this.stream("", []);
+        if (!result) {
+            this.notification.add(failure, { type: "danger" });
+            return;
+        }
+        this.showResult(result);
     }
 
     isDeciding(action, approved) {
@@ -307,14 +316,33 @@ export class ChatAction extends Component {
         }
         const previousMessages = this.state.messages;
         const previousActiveId = this.state.activeId;
-        this.state.sending = true;
-        this.state.live = { text: "", tool: "" };
         this.state.draft = "";
         this.state.files = [];
         this.state.messages = [
             ...previousMessages,
             { id: `pending-${Date.now()}`, role: "user", content: text, files },
         ];
+        const { result, failure } = await this.stream(text, files);
+        if (!result) {
+            // Nothing was saved: the server rolls back a reply that did not finish.
+            this.state.messages = previousMessages;
+            this.state.draft = text;
+            this.state.files = files;
+            this.notification.add(failure, { type: "danger" });
+            if (!previousActiveId && this.state.activeId) {
+                this.removeSession(this.state.activeId);
+            }
+            this.state.activeId = previousActiveId;
+            return;
+        }
+        this.releaseFiles(files);
+        this.showResult(result);
+    }
+
+    /** Streams one turn into ``state.live``; returns ``{result}`` or ``{failure}``. */
+    async stream(text, files) {
+        this.state.sending = true;
+        this.state.live = { text: "", tool: "" };
         let result = null;
         let failure = _t("The reply was interrupted. Please try again.");
         try {
@@ -337,19 +365,10 @@ export class ChatAction extends Component {
             this.state.sending = false;
             this.state.live = null;
         }
-        if (!result) {
-            // Nothing was saved: the server rolls back a reply that did not finish.
-            this.state.messages = previousMessages;
-            this.state.draft = text;
-            this.state.files = files;
-            this.notification.add(failure, { type: "danger" });
-            if (!previousActiveId && this.state.activeId) {
-                this.removeSession(this.state.activeId);
-            }
-            this.state.activeId = previousActiveId;
-            return;
-        }
-        this.releaseFiles(files);
+        return { result, failure };
+    }
+
+    showResult(result) {
         this.state.activeId = result.session.id;
         this.state.messages = result.messages;
         this.state.sessions = [result.session, ...this.state.sessions.filter((s) => s.id !== result.session.id)];

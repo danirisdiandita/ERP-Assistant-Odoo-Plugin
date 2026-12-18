@@ -189,6 +189,11 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
   back on an error or a disconnect, so a reply is saved whole or not at all.
   `send_chat_message(id|false, text)` runs the same generator and returns the `done`
   payload (tests and scripts use it).
+- **Continuing after a decision**: approving or cancelling an approval card, or allowing an
+  app on an App access card, appends a hidden `action` note (`[Approval] ...`, `[App access] ...`).
+  The chat then posts the stream with no text: `_chat_events` accepts that only when the chat's
+  last message is such a note, adds no user message, and runs the agent, so it carries on with
+  the task. `_history` sends a note the assistant answered as a user turn of its own.
 - **Providers** (`erp_assistant/providers/`): registered by name in `FACTORIES`
   in `providers/__init__.py`. Each adapter converts the provider-neutral history
   (documented in `providers/base.py`) to its own API format, and its `stream()`
@@ -267,7 +272,7 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
    links an app's top menu, or its page in Apps when it isn't installed, since the assistant never installs;
    `request_app_access`, which shows an App access card). Refusals name the app that would allow a model
    (`_model_apps`) and tell the model to call `request_app_access`. Only an admin's click on the card
-   changes the setting, through `erp.assistant.access.allow_app`, which only ever raises one app's level. Tools the settings
+   changes the setting, through `erp.assistant.access.allow_app`, which only ever raises one app's level and notes it in the chat. Tools the settings
    don't allow are hidden from the model and refused by `_run_tool`.
 3. Implement `_tool_<name>(self, **args)` with `@api.model`. Return JSON-serializable
    data (ids, names, amounts, a `url` for created records). Raise `UserError` with an

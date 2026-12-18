@@ -149,7 +149,9 @@ class ErpAssistantConversation(models.Model):
     @api.model
     def _chat_events(self, conversation_id, text, files=()):
         """Send a message, with ``files`` as ``(name, bytes)`` pairs, and yield the
-        reply as it is made. Events:
+        reply as it is made. With no text and no files it continues the chat after
+        a decision (an approval card or App access), whose note is its last message.
+        Events:
 
         ``{"type": "session", "session"}`` once the message is stored,
         ``{"type": "text", "text"}`` for each piece of the reply,
@@ -158,7 +160,8 @@ class ErpAssistantConversation(models.Model):
         """
         text = (text or "").strip()
         files = list(files)
-        if not text and not files:
+        resume = not text and not files
+        if resume and not conversation_id:
             raise UserError(_("Type a message first."))
         check_files(files)
         status = self.env["erp.assistant.connection"].get_status()
@@ -168,16 +171,19 @@ class ErpAssistantConversation(models.Model):
             raise AccessError(_("You don't have access to the AI assistant. Ask your administrator."))
         conversation = self.browse(conversation_id) if conversation_id else self.create({})
         conversation.ensure_one()
+        if resume and conversation.message_ids[-1:].role != "action":
+            raise UserError(_("Type a message first."))
         # Always write, even with no values: it bumps write_date so the session
         # moves to the top of the list, and checks write access to the record.
         conversation.write({} if conversation.message_ids else {"name": (text or files[0][0])[:60]})
-        for action in conversation._pending_actions():
-            action._close("expired")
-        attachments = self.env["ir.attachment"].create([
-            {"name": name, "raw": raw, "res_model": self._name, "res_id": conversation.id}
-            for name, raw in files
-        ])
-        conversation._add_message("user", content=text, attachment_ids=[Command.set(attachments.ids)])
+        if not resume:
+            for action in conversation._pending_actions():
+                action._close("expired")
+            attachments = self.env["ir.attachment"].create([
+                {"name": name, "raw": raw, "res_model": self._name, "res_id": conversation.id}
+                for name, raw in files
+            ])
+            conversation._add_message("user", content=text, attachment_ids=[Command.set(attachments.ids)])
         yield {"type": "session", "session": conversation._chat_session()}
         yield from conversation._run_agent()
         yield {
@@ -250,9 +256,10 @@ class ErpAssistantConversation(models.Model):
     def _history(self):
         """The conversation in the provider-neutral format (see providers/base.py).
 
-        Approval outcomes are recorded after the assistant's last turn and before
-        the next user message, so they are joined into that user message: the
-        history keeps alternating user and assistant turns for every provider.
+        Decision notes (approvals, App access) are recorded after the assistant's
+        last turn. They are joined into the next user message, or are a user turn of
+        their own when the assistant continued after them: the history keeps
+        alternating user and assistant turns for every provider.
         """
         history = []
         notes = []
@@ -267,6 +274,9 @@ class ErpAssistantConversation(models.Model):
                 })
                 notes = []
             elif msg.role == "assistant":
+                if notes:
+                    history.append({"role": "user", "content": "\n\n".join(notes)})
+                    notes = []
                 history.append({
                     "role": "assistant",
                     "content": msg.content or "",

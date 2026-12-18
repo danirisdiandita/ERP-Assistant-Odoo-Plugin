@@ -51,6 +51,15 @@ class TestApproval(AccountTestInvoicingCommon):
         self.assertEqual(preview["Type"], "Customer Invoice")
         self.assertIn("Total", preview)
 
+    def test_records_whose_state_follows_their_parent_can_be_drafted(self):
+        action = self.propose("create_draft", model="account.payment", summary="Payment from partner_a", values={
+            "payment_type": "inbound", "partner_type": "customer", "partner_id": self.partner_a.id, "amount": 10,
+        })
+        card = self.decide(action, True)
+        self.assertEqual(card["state"], "done", card["error"])
+        payment = self.env["account.payment"].browse(card["result"]["id"])
+        self.assertEqual((payment.state, payment.amount, payment.partner_id), ("draft", 10, self.partner_a))
+
     def test_approve_creates_one_draft_and_is_idempotent(self):
         count = self.Move.search_count([])
         action = self.propose(summary="Invoice partner_a")
