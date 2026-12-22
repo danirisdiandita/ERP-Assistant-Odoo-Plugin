@@ -1,8 +1,10 @@
+import hashlib
 import json
 import os
 import re
 import socket
 import struct
+from pathlib import Path
 
 import requests
 
@@ -12,7 +14,9 @@ from .base import ProviderError, ProviderTurn, ToolCall
 # The bridge sends a line every few seconds while Claude Code works.
 TIMEOUT_SECONDS = 30
 CONNECTION_CODE = re.compile(r"(http://[A-Za-z0-9.-]+:\d{1,5})/([A-Za-z0-9_-]{32,})")
-UNREACHABLE = "Claude Code can't be reached. Start the bridge on your computer, then try again."
+BRIDGE_FILE = Path(__file__).parent.parent / "static/bridge/claude_code_bridge.py"
+BRIDGE_PORT = 8787
+UNREACHABLE = "Claude Code can't be reached. See Settings > AI provider > Claude Code to start the bridge."
 TRANSCRIPT_NOTE = """
 
 # How this chat reaches you
@@ -45,10 +49,9 @@ def transcript(history):
     return content
 
 
-def _request(method, code, path, **kwargs):
+def _request(method, url, path, token="", **kwargs):
     """Call the bridge. The token goes in a header, and errors leave out their cause, so that
     neither reaches a log or a traceback."""
-    url, token = CONNECTION_CODE.fullmatch(code).groups()
     with requests.Session() as session:
         session.trust_env = False  # The bridge is near: a proxy has no business with the chat.
         try:
@@ -61,10 +64,11 @@ def _request(method, code, path, **kwargs):
 def check_connection(code):
     """Raise unless ``code`` leads to a bridge whose Claude Code is signed in."""
     if not CONNECTION_CODE.fullmatch(code or ""):
-        raise ProviderError("This isn't a connection code. Copy the whole line the bridge prints.")
-    response = _request("GET", code, "/status", timeout=20)
+        raise ProviderError("Claude Code isn't connected. Connect it in Settings > AI provider.")
+    url, token = CONNECTION_CODE.fullmatch(code).groups()
+    response = _request("GET", url, "/status", token, timeout=20)
     if response.status_code != 200:
-        raise ProviderError("The bridge doesn't accept this connection code. Copy the one it prints now.")
+        raise ProviderError("The bridge no longer accepts this connection. Connect it again.")
     try:
         signed_in = response.json()["signed_in"]
     except (ValueError, KeyError, TypeError):
@@ -97,6 +101,31 @@ def bridge_host():
     return "127.0.0.1"
 
 
+def bridge_url():
+    return f"http://{bridge_host()}:{BRIDGE_PORT}"
+
+
+def find_bridge():
+    """``(state, page_port)`` of the bridge on this computer. The state is "missing", "outdated"
+    (it runs, but isn't the one this module offers) or "ready"."""
+    try:
+        hello = _request("GET", bridge_url(), "/hello", timeout=3).json()
+        digest, page_port = hello["digest"], int(hello["page_port"])
+    except (ProviderError, ValueError, KeyError, TypeError):
+        return "missing", None
+    current = hashlib.sha256(BRIDGE_FILE.read_bytes()).hexdigest()
+    return ("ready" if digest == current else "outdated"), page_port
+
+
+def trade_code(code, verifier):
+    """The connection code for the one-time ``code`` the bridge's page gave the browser."""
+    response = _request("POST", bridge_url(), "/connect", json={"code": code, "verifier": verifier}, timeout=20)
+    try:
+        return f"{bridge_url()}/{response.json()['token']}"
+    except (ValueError, KeyError, TypeError):
+        raise ProviderError("The bridge refused the connection. Try again.") from None
+
+
 class ClaudeCodeProvider:
     """One user's own Claude Code, reached through static/bridge/claude_code_bridge.py."""
 
@@ -105,7 +134,7 @@ class ClaudeCodeProvider:
     def __init__(self, model=None, api_key=None):
         if not CONNECTION_CODE.fullmatch(api_key or ""):
             raise ProviderError("Claude Code isn't connected. Connect it in Settings > AI provider.")
-        self.code = api_key
+        self.url, self.token = CONNECTION_CODE.fullmatch(api_key).groups()
         self.model = model
 
     def stream(self, system, history, tools):
@@ -119,7 +148,7 @@ class ClaudeCodeProvider:
         }
         turn = None
         try:
-            with _request("POST", self.code, "/turn", json=body, stream=True, timeout=TIMEOUT_SECONDS) as response:
+            with _request("POST", self.url, "/turn", self.token, json=body, stream=True, timeout=TIMEOUT_SECONDS) as response:
                 if response.status_code != 200:
                     raise ProviderError("The Claude Code bridge refused the request. Connect it again in Settings.")
                 for event in _lines(response):

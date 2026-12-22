@@ -98,7 +98,6 @@ class TestConnection(TransactionCase):
             "provider": "openrouter",
             "model": "openai/gpt-5",
             "audience": {"mode": "everyone", "user_ids": []},
-            "bridge_host": settings["bridge_host"],
             "has_key": {"openrouter": True, "anthropic": False, "claude_code": False, "openai": True},
             "limits": {"user_daily_tokens": 0, "company_monthly_tokens": 0},
             "prices": {"input": 0.0, "output": 0.0},
