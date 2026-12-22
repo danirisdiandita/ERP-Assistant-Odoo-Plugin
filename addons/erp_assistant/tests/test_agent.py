@@ -100,12 +100,6 @@ class TestAgent(TransactionCase):
             self.send("Hello again")
         self.assertNotIn("error", [m["role"] for m in p.calls[0]])
 
-    def test_step_limit(self):
-        turns = [tool_turn("get_context", {}, call_id=f"c{i}") for i in range(10)]
-        with fake_provider(self.env, turns):
-            self.send("Loop")
-        self.assertEqual(self.conversation.message_ids[-1].role, "error")
-
     def test_other_users_cannot_read_conversation(self):
         other = new_test_user(self.env(su=True), login="other_user", groups="base.group_user")
         with self.assertRaises(AccessError):

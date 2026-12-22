@@ -9,3 +9,4 @@ from . import test_chat_stream
 from . import test_chat_files
 from . import test_usage
 from . import test_audit
+from . import test_runs
