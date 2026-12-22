@@ -468,8 +468,9 @@ class ErpAssistantAction(models.Model):
     def _preview_rows(self, model, clean):
         info = self.env[model].fields_get(list(clean), ["string", "type", "relation", "selection"])
         rows = []
-        for name, value in clean.items():
-            attrs = info[name]
+        # In the model's order: the stored values come back from the database in another one.
+        for name in filter(clean.__contains__, self.env[model]._fields):
+            attrs, value = info[name], clean[name]
             if attrs["type"] == "one2many":
                 for index, (_command, _id, line) in enumerate(value or [], start=1):
                     parts = [f"{row['label']}: {row['value']}" for row in self._preview_rows(attrs["relation"], line)]

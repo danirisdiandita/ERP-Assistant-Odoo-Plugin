@@ -66,6 +66,9 @@ class TestAct(AccountTestInvoicingCommon):
         return result
 
     def approve(self, action):
+        # As in the chat, where approving is a later request that reads the change back from the database.
+        self.env.flush_all()
+        self.env.invalidate_all()
         card = self.Action.decide_action(action.id, True)
         self.assertEqual(card["state"], "done", card["error"])
         return card

@@ -37,6 +37,9 @@ class TestAppAccess(AccountTestInvoicingCommon):
         """Propose a write, approve it, and return the written record's result."""
         proposal = self.run_tool(name, **arguments)
         self.assertEqual(proposal["status"], "awaiting_approval")
+        # As in the chat, where approving is a later request that reads the change back from the database.
+        self.env.flush_all()
+        self.env.invalidate_all()
         card = self.env["erp.assistant.action"].decide_action(proposal["action_id"], True)
         self.assertEqual(card["state"], "done", (card["error"], card["preview"]))
         return card["result"]
