@@ -82,7 +82,7 @@ class Lease:
             self.run.flush_model()
             self.cr.execute(
                 "SELECT 1 FROM erp_assistant_run WHERE id = %s AND claim = %s AND state = 'running' FOR UPDATE",
-                [self.run.id, self.claim],
+                [self.run.id, self.claim], log_exceptions=False,
             )
             return self.cr.fetchone()
 
@@ -137,12 +137,18 @@ class ErpAssistantRun(models.Model):
     user_id = fields.Many2one("res.users", required=True, readonly=True, ondelete="cascade")
     context = fields.Json(readonly=True, help="The user's language, time zone and companies.")
     state = fields.Selection(
-        [("queued", "Queued"), ("running", "Running"), ("done", "Done"), ("failed", "Failed"), ("stopped", "Stopped")],
+        [
+            ("queued", "Queued"),
+            ("running", "Running"),
+            ("done", "Done"),
+            ("failed", "Failed"),
+            ("stopped", "Stopped"),
+        ],
         required=True, readonly=True, index=True,
     )
     tool = fields.Char(readonly=True, help="The tool running now.")
     steps = fields.Integer(readonly=True, help="Finished steps: a model call with its tool results.")
-    claim = fields.Integer(readonly=True, help="Grows each time a worker takes the run, so an earlier one can't save.")
+    claim = fields.Integer(readonly=True, help="Grows with each worker that takes the run: an earlier one can't save.")
     crashes = fields.Integer(readonly=True, help="Workers lost since the last finished step.")
     heartbeat = fields.Datetime(readonly=True, help="Last sign of life; when queued, since when.")
 
@@ -185,7 +191,7 @@ class ErpAssistantRun(models.Model):
                    OR (state = 'running' AND heartbeat < (now() AT TIME ZONE 'UTC') - %s)
                 ORDER BY heartbeat, id
                 LIMIT 1 FOR UPDATE SKIP LOCKED
-            """, [LEASE])
+            """, [LEASE], log_exceptions=False)
             return cr.fetchone()
 
         row = _retry(cr, commits, query)

@@ -8,6 +8,7 @@ from odoo.tests import TransactionCase, new_test_user, tagged
 from odoo.tools import mute_logger
 
 from odoo.addons.erp_assistant.models import conversation as conversation_module
+from odoo.addons.erp_assistant.models import run as run_module
 from odoo.addons.erp_assistant.models.run import MAX_CRASHES
 from odoo.addons.erp_assistant.providers import ProviderTurn, ToolCall
 from odoo.addons.erp_assistant.providers.anthropic_provider import to_anthropic_messages
@@ -98,10 +99,7 @@ class TestRuns(TransactionCase):
         self.user.sudo().company_ids += company
         seen = []
 
-        def turn(_history):
-            return tool_turn("get_context", {})
-
-        with fake_provider(self.env, [turn, text_turn("Done.")]):
+        with fake_provider(self.env, [tool_turn("get_context", {}), text_turn("Done.")]):
             Conversation = self.Conversation.with_context(allowed_company_ids=company.ids)
             with closing(Conversation._chat_events(False, "Who am I?")) as events:
                 next(events)
@@ -179,6 +177,18 @@ class TestRuns(TransactionCase):
             self.Conversation.send_chat_message(conversation.id, "Never mind")
         self.assertEqual(to_anthropic_messages(provider.calls[0])[-1], {"role": "user", "content": "Never mind"})
         self.assert_calls_answered(conversation)
+
+    def test_stop_interrupts_a_long_answer(self):
+        with patch.object(run_module, "BEAT_SECONDS", 0), fake_provider(self.env, [text_turn("A long answer.")]):
+            received = []
+            for event in self.Conversation._chat_events(False, "Write a lot"):
+                received.append(event["type"])
+                if event["type"] == "text":
+                    self.Conversation.stop_run(conversation.id)
+                elif event["type"] == "session":
+                    conversation = self.Conversation.browse(event["session"]["id"])
+        self.assertEqual(received, ["session", "text", "done"], "the second half never comes")
+        self.assertEqual(self.roles(conversation), ["user"])
 
     def test_stop_a_queued_run(self):
         with fake_provider(self.env, []):
