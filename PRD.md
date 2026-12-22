@@ -146,7 +146,7 @@ Apps without a skill, including third-party ones, keep the generic read and draf
 | F5 | Chat from Odoo Discuss and email | P1 |
 | F6 | WhatsApp and Telegram | P2 |
 | F7 | MCP: use these tools from Claude or ChatGPT, and connect outside tools here | P2 |
-| F8 | Local Claude Code and Codex providers (already on the roadmap) | P2 |
+| F8 | ~~Local Claude Code and Codex providers~~ Dropped on 2026-12-22: the assistant connects with API keys only | - |
 
 ## 6. Control model
 

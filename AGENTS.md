@@ -224,17 +224,6 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
     refusal fallback, only text is kept before the `fallback` block
     (`replayable_content`), so the declined attempt's tool calls never run. History is append-only:
     never edit or delete earlier messages of a conversation.
-  - `claude_code` → the administrator's own Claude Code, through
-    `static/bridge/claude_code_bridge.py`, which they install on their computer as a systemd user service. Its "API key" is
-    the bridge's address and token. The settings page connects it with `controllers/claude_code.py`:
-    the browser visits the bridge's Allow page and returns with a one-time code Odoo trades for the token.
-    Any change to the bridge file makes installed ones "outdated" until the command is run again. Each step is one `claude -p` turn without built-in tools,
-    settings or other MCP servers; the bridge stops it once it names the tools to call, and Odoo
-    runs them. `transcript()` sends the history as JSON lines in one user message. Keep these:
-    `safe_content` in the bridge (Claude Code itself reads files named `@path` in a prompt and runs
-    a prompt starting with `/`, whatever its tools are), the Allow page on 127.0.0.1 with its
-    `is_user` check (containers and other users must not click Allow), only the connecting user may chat (`_may_use`), and nothing reads or stores the Claude
-    sign-in. Anthropic's terms forbid sending other people's requests through a personal plan.
 - **Settings page** (`static/src/settings/`, client action `erp_assistant.settings`,
   `settings_page_action`): the one place to configure the assistant, opened from the
   chat's profile menu → **Settings**, Configuration → Settings, or the button in
@@ -367,8 +356,6 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
 - [x] Streaming replies
 - [x] Background runs: a reply continues when the browser or worker is gone
 - [x] Connect AI dialog: lock the chat until an admin connects a provider with an API key
-- [x] Local provider: Claude Code running on the user's machine
-- [ ] Local provider: OpenAI Codex (its "Connect with Codex" button is a placeholder)
 - [x] More skills: sales, purchase, stock, CRM, mail and activities
 - [x] Confirmation UI: every write is an approval card the user approves or cancels
 - [x] Usage tracking and token limits
