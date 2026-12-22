@@ -35,7 +35,8 @@ class ProviderTurn:
     # provider (Claude needs its thinking blocks back as they were sent).
     raw: object = None
     model: str = ""
-    # {"input", "output", "cache_read", "cache_write"} token counts, when the provider reports them.
+    # {"input", "output", "cache_read", "cache_write"} token counts. They don't overlap:
+    # "input" leaves out the tokens read from or written to the provider's cache.
     usage: dict = field(default_factory=dict)
 
 
