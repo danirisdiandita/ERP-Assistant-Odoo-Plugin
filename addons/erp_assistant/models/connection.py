@@ -4,14 +4,10 @@ import math
 from odoo import _, api, models
 from odoo.exceptions import AccessError, UserError
 
-from ..providers import PROVIDERS, ProviderError, resolve_api_key
-from ..providers.claude_code_provider import bridge_host, check_connection, find_bridge, trade_code
+from ..providers import PROVIDERS, resolve_api_key
 
 # Providers an admin can connect with an API key, and whether each needs a model ID.
-MODEL_REQUIRED = {"openrouter": True, "anthropic": False, "claude_code": False, "openai": True}
-# Claude Code runs on the plan of the administrator who connected it. Anthropic doesn't allow
-# sending other people's requests through it, so only that user may chat.
-CLAUDE_CODE_USER_PARAM = "erp_assistant.claude_code_user_id"
+MODEL_REQUIRED = {"openrouter": True, "anthropic": False, "openai": True}
 AUDIENCE_PARAM = "erp_assistant.audience"
 PAUSED_PARAM = "erp_assistant.paused"
 # Who may chat with the connected AI. "Only me" is "members" with one user.
@@ -78,13 +74,7 @@ class ErpAssistantConnection(models.AbstractModel):
         return {"mode": audience["mode"], "user_ids": [i for i in user_ids if isinstance(i, int)]
                 if isinstance(user_ids, list) else []}
 
-    def _claude_code_user_id(self):
-        user_id = self.env["ir.config_parameter"].sudo().get_param(CLAUDE_CODE_USER_PARAM) or ""
-        return int(user_id) if user_id.isdigit() else False
-
     def _may_use(self):
-        if self.env["ir.config_parameter"].sudo().get_param("erp_assistant.provider") == "claude_code":
-            return self.env.uid == self._claude_code_user_id()
         audience = self._audience()
         return audience["mode"] == "everyone" or self.env.uid in audience["user_ids"]
 
@@ -103,7 +93,6 @@ class ErpAssistantConnection(models.AbstractModel):
             "audience": self._audience(),
             "has_key": {
                 provider: bool(resolve_api_key(provider, params.get_param(f"erp_assistant.{provider}_api_key")))
-                and (provider != "claude_code" or self._claude_code_user_id() == self.env.uid)
                 for provider in MODEL_REQUIRED
             },
             "limits": self._budget("limits"),
@@ -156,8 +145,6 @@ class ErpAssistantConnection(models.AbstractModel):
         api_key = (api_key or "").strip()
         model = (model or "").strip()
         params = self.env["ir.config_parameter"].sudo()
-        if provider == "claude_code":
-            api_key = self._check_claude_code(api_key)
         if not api_key and not resolve_api_key(provider, params.get_param(f"erp_assistant.{provider}_api_key")):
             raise UserError(_("Enter an API key."))
         if MODEL_REQUIRED[provider] and not model:
@@ -168,45 +155,6 @@ class ErpAssistantConnection(models.AbstractModel):
         # An empty model is removed, so the Claude adapter uses its default model.
         params.set_param("erp_assistant.model", model or False)
         return self.get_status()
-
-    @api.model
-    def get_claude_code_setup(self):
-        """What the settings page needs to get the bridge running (see ``find_bridge``), and
-        whether this user's connection to it works."""
-        self._check_admin()
-        state = find_bridge()
-        connected = state != "missing" and self._claude_code_user_id() == self.env.uid
-        if connected:
-            try:
-                check_connection(self.env["ir.config_parameter"].sudo().get_param("erp_assistant.claude_code_api_key"))
-            except ProviderError:
-                connected = False
-        return {"state": state, "host": bridge_host(), "connected": connected}
-
-    def _connect_claude_code(self, code, verifier):
-        """Finish what controllers/claude_code.py started, once the user allowed it."""
-        self._check_admin()
-        params = self.env["ir.config_parameter"].sudo()
-        same_provider = params.get_param("erp_assistant.provider") == "claude_code"
-        try:
-            connection_code = trade_code(code, verifier)
-        except ProviderError as e:
-            raise UserError(str(e)) from e
-        self.save_api_key("claude_code", connection_code, same_provider and params.get_param("erp_assistant.model"))
-
-    def _check_claude_code(self, code):
-        """The connection code to use, once it answers. Another user's stored code is not offered."""
-        params = self.env["ir.config_parameter"].sudo()
-        if not code and self._claude_code_user_id() == self.env.uid:
-            code = params.get_param("erp_assistant.claude_code_api_key")
-        if not code:
-            raise UserError(_("Connect Claude Code first."))
-        try:
-            check_connection(code)
-        except ProviderError as e:
-            raise UserError(str(e)) from e
-        params.set_param(CLAUDE_CODE_USER_PARAM, self.env.uid)
-        return code
 
     def _clean_budget(self, part, numbers):
         if not isinstance(numbers, dict) or set(numbers) - set(BUDGET[part]):

@@ -55,56 +55,7 @@
                                 </li>
                             </ul>
                             <div class="d-flex flex-column gap-3" role="tabpanel" t-key="tab.id">
-                                <div t-if="tab.id === 'claude_code'" class="o_erp_assistant_bridge">
-                                    <p>
-                                        Answers with the Claude Code on this computer, on your own Claude plan, without an API key.
-                                        <strong>Only you can chat</strong> while it is in use.
-                                    </p>
-                                    <div t-if="!state.bridge" class="text-muted">
-                                        <i class="fa fa-circle-o-notch fa-spin me-2" aria-hidden="true"/>Looking for Claude Code…
-                                    </div>
-                                    <t t-elif="state.bridge.state !== 'ready'">
-                                        <p class="mb-2">
-                                            <t t-if="state.bridge.state === 'outdated'">This Odoo has a newer bridge to Claude Code. Run this again to update it:</t>
-                                            <t t-elif="hasKey">The bridge to Claude Code isn't running. Run this again to start it:</t>
-                                            <t t-else="">Set up this computer once. Open a terminal and run:</t>
-                                        </p>
-                                        <div class="o_erp_assistant_bridge_command">
-                                            <code t-esc="bridgeCommand"/>
-                                            <button type="button" class="btn btn-sm btn-light" aria-label="Copy the command"
-                                                    t-on-click="copyBridgeCommand">
-                                                <i class="fa fa-clipboard" aria-hidden="true"/>
-                                            </button>
-                                        </div>
-                                        <div class="text-muted" role="status">
-                                            <i class="fa fa-circle-o-notch fa-spin me-2" aria-hidden="true"/>Waiting for it. This page continues by itself.
-                                        </div>
-                                        <div t-if="state.bridgeLooks > 30" class="form-text">
-                                            Did the command say Done? Then a firewall may keep this Odoo server from reaching port 8787 on <t t-esc="state.bridge.host"/>.
-                                        </div>
-                                        <div class="form-text">
-                                            It adds a small program that starts when you log in and passes your chats to Claude Code.
-                                            It needs Linux, on the computer that runs this Odoo server.
-                                        </div>
-                                    </t>
-                                    <div t-elif="state.bridge.connected" class="d-flex flex-wrap align-items-center gap-2">
-                                        <span class="me-auto"><i class="fa fa-check-circle text-success me-2" aria-hidden="true"/>Connected to your Claude Code.</span>
-                                        <button type="button" class="btn btn-secondary" t-on-click="connectClaudeCode">Connect again</button>
-                                        <button t-if="isCurrent(tab)" type="button" class="btn btn-primary" t-on-click="openChat">Start chatting</button>
-                                    </div>
-                                    <t t-else="">
-                                        <button type="button" class="btn btn-primary" t-on-click="connectClaudeCode">Connect with Claude Code</button>
-                                        <div class="form-text">
-                                            A page on your computer asks you to allow it, then brings you back. Use a browser on the
-                                            computer that runs this Odoo server.
-                                        </div>
-                                    </t>
-                                    <div class="form-text">
-                                        Claude Code only sees the chat and the assistant's tools. It can't read files or run
-                                        commands on your computer, and your sign-in never leaves it.
-                                    </div>
-                                </div>
-                                <div t-if="!tab.personal">
+                                <div>
                                     <label class="form-label fw-semibold" t-attf-for="o_erp_assistant_key_{{ tab.id }}">
                                         <t t-esc="tab.label"/> API key
                                     </label>
@@ -113,7 +64,7 @@
                                            t-att-placeholder="hasKey ? '••••••••  Saved. Leave empty to keep it.' : ''"
                                            t-att-disabled="state.saving"/>
                                 </div>
-                                <div t-if="!tab.personal or hasKey">
+                                <div>
                                     <label class="form-label fw-semibold" t-attf-for="o_erp_assistant_model_{{ tab.id }}">
                                         Model <span t-if="!tab.modelRequired and !tab.models" class="fw-normal text-muted">(optional)</span>
                                     </label>
@@ -126,24 +77,15 @@
                                            t-attf-id="o_erp_assistant_model_{{ tab.id }}" t-model="state.form.models[tab.id]"
                                            t-att-placeholder="tab.modelPlaceholder" t-att-disabled="state.saving"/>
                                 </div>
-                                <div t-if="!isCurrent(tab) and (!tab.personal or hasKey)" class="form-text">
+                                <div t-if="!isCurrent(tab)" class="form-text">
                                     Saving switches the assistant to <t t-esc="tab.label"/>.
-                                </div>
-                                <div t-if="tab.connect">
-                                    <button type="button" class="btn btn-secondary" t-att-disabled="state.saving"
-                                            t-on-click="connectLocal" t-esc="tab.connect.label"/>
                                 </div>
                             </div>
                         </section>
                         <section class="o_erp_assistant_settings_section">
                             <h2 id="o_erp_assistant_audience_label">Who can use it</h2>
                             <p class="text-muted">People who aren't allowed see the chat locked.</p>
-                            <div t-if="tab.personal" class="alert alert-info mb-0">
-                                Only the administrator who connects it. Claude Code runs on their own Claude plan, which can't be
-                                shared with other people.
-                                Use an API key to let others chat.
-                            </div>
-                            <div t-if="!tab.personal" class="btn-group" role="radiogroup" aria-labelledby="o_erp_assistant_audience_label">
+                            <div class="btn-group" role="radiogroup" aria-labelledby="o_erp_assistant_audience_label">
                                 <t t-foreach="audiences" t-as="audience" t-key="audience.id">
                                     <input type="radio" class="btn-check" autocomplete="off" name="o_erp_assistant_audience"
                                            t-attf-id="o_erp_assistant_audience_{{ audience.id }}"
@@ -153,12 +95,12 @@
                                            t-esc="audience.label"/>
                                 </t>
                             </div>
-                            <div t-if="!tab.personal and state.form.audience === 'members'" class="mt-3 o_erp_assistant_members">
+                            <div t-if="state.form.audience === 'members'" class="mt-3 o_erp_assistant_members">
                                 <MultiRecordSelector resModel="'res.users'" resIds="state.form.members" domain="userDomain"
                                                      update="(ids) => state.form.members = ids"
                                                      placeholder.translate="Add people"/>
                             </div>
-                            <div t-if="!tab.personal" class="form-text">
+                            <div class="form-text">
                                 <t t-if="state.form.audience === 'me'">Only you can chat.</t>
                                 <t t-elif="state.form.audience === 'everyone'">Every Odoo user can chat with the AI on this key.</t>
                                 <t t-else="">Only the people you add can chat.</t>

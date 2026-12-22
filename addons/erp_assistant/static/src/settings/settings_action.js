@@ -1,7 +1,6 @@
 /** @odoo-module **/
 
-import { Component, onMounted, onWillStart, useEffect, useState } from "@odoo/owl";
-import { browser } from "@web/core/browser/browser";
+import { Component, onWillStart, useEffect, useState } from "@odoo/owl";
 import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
 import { _lt, _t } from "@web/core/l10n/translation";
 import { RPCError } from "@web/core/network/rpc_service";
@@ -19,7 +18,6 @@ export const PROVIDER_TABS = [
         provider: "openrouter",
         modelRequired: true,
         modelPlaceholder: _lt("Model ID from openrouter.ai/models"),
-        connect: null,
     },
     {
         id: "claude",
@@ -33,22 +31,6 @@ export const PROVIDER_TABS = [
             { id: "claude-haiku-5-5", label: _lt("Claude Haiku 5.5") },
             { id: "claude-fable-5-2", label: _lt("Claude Fable 5.2") },
         ],
-        connect: { label: _lt("Connect with Claude Code"), tabId: "claude_code" },
-    },
-    {
-        id: "claude_code",
-        label: _lt("Claude Code"),
-        provider: "claude_code",
-        // One person's own Claude plan: only the administrator who connects it can chat.
-        personal: true,
-        modelRequired: false,
-        models: [
-            { id: "", label: _lt("Your plan's default") },
-            { id: "opus", label: _lt("Opus") },
-            { id: "sonnet", label: _lt("Sonnet") },
-            { id: "haiku", label: _lt("Haiku") },
-        ],
-        connect: null,
     },
     {
         id: "chatgpt",
@@ -56,20 +38,8 @@ export const PROVIDER_TABS = [
         provider: "openai",
         modelRequired: true,
         modelPlaceholder: _lt("Model ID, e.g. from platform.openai.com/docs/models"),
-        connect: {
-            label: _lt("Connect with Codex"),
-            comingSoon: _lt("Connecting from Codex is coming soon. Use an API key for now."),
-        },
     },
 ];
-
-// What the browser brings back from connecting Claude Code, see controllers/claude_code.py.
-const CONNECT_RESULTS = {
-    connected: { message: _lt("Claude Code is connected. You can chat now."), type: "success" },
-    cancelled: { message: _lt("Claude Code was not connected."), type: "info" },
-    failed: { message: _lt("Claude Code could not be connected. Click Connect to try again."), type: "danger" },
-    missing: { message: _lt("The bridge isn't running on this computer. Set it up below."), type: "warning" },
-};
 
 export const AUDIENCES = [
     { id: "me", label: _lt("Only me") },
@@ -149,7 +119,6 @@ export class SettingsAction extends Component {
         this.user = useService("user");
         this.action = useService("action");
         this.menus = useService("menu");
-        this.connectResult = useService("router").current.hash.claude_code;
         this.sections = SECTIONS;
         this.tabs = PROVIDER_TABS;
         this.audiences = AUDIENCES;
@@ -165,29 +134,10 @@ export class SettingsAction extends Component {
             paused: false,
             apps: [],
             form: null,
-            // {state, host, connected} of the bridge to Claude Code, once its tab asked.
-            bridge: null,
-            bridgeLooks: 0,
             saving: false,
             error: "",
         });
-        onWillStart(async () => {
-            await this.load();
-            if (this.connectResult in CONNECT_RESULTS) {
-                this.state.section = "provider";
-                this.state.form.tabId = "claude_code";
-            }
-        });
-        onMounted(() => {
-            const result = CONNECT_RESULTS[this.connectResult];
-            if (result) {
-                this.notification.add(result.message.toString(), { type: result.type });
-            }
-        });
-        useEffect(
-            (isShown) => (isShown ? this.watchBridge() : undefined),
-            () => [this.state.section === "provider" && this.tab.id === "claude_code"]
-        );
+        onWillStart(() => this.load());
         useEffect(
             (section, _settings) => {
                 if (section === "usage") {
@@ -239,13 +189,6 @@ export class SettingsAction extends Component {
         };
         this.state.error = "";
         this.saved = this.serialize(this.parts());
-        this.savedForm = this.typed();
-    }
-
-    /** Everything typed on the page, on any tab. */
-    typed() {
-        const { tabId, ...typed } = this.state.form;
-        return JSON.stringify(typed);
     }
 
     get section() {
@@ -278,7 +221,7 @@ export class SettingsAction extends Component {
         if (this.env.config.breadcrumbs.length > 1) {
             this.env.config.historyBack();
         } else {
-            this.openChat();
+            this.action.doAction("erp_assistant.conversation_action_chat", { clearBreadcrumbs: true });
         }
     }
 
@@ -308,8 +251,7 @@ export class SettingsAction extends Component {
                 : { mode: "members", user_ids: form.audience === "me" ? [this.user.userId] : form.members };
         return {
             connection: { provider: this.tab.provider, api_key: form.keys[this.tab.id], model: form.models[this.tab.id] },
-            // Not asked for on a personal tab, so what another tab left there stays unsaved.
-            audience: this.tab.personal ? JSON.parse(this.saved?.audience || "null") : audience,
+            audience,
             app_access: { ...form.levels },
             limits: this.numbers(LIMITS),
             prices: this.numbers(PRICES),
@@ -428,91 +370,6 @@ export class SettingsAction extends Component {
 
     modelCount(app) {
         return app.models === 1 ? _t("1 model") : _t("%s models", app.models);
-    }
-
-    /** Installs the bridge, listening at the address this Odoo server can reach. */
-    get bridgeCommand() {
-        const file = "claude_code_bridge.py";
-        const url = `${browser.location.origin}/erp_assistant/static/bridge/${file}`;
-        const { host } = this.state.bridge;
-        const address = host === "127.0.0.1" ? "" : ` --host ${host}`;
-        return `(cd "$(mktemp -d)" && curl -fsSO ${url} && python3 ${file} install${address})`;
-    }
-
-    /** Looks for the bridge until it runs, so the page moves on by itself after the setup. */
-    watchBridge() {
-        let timer, stopped;
-        const look = async () => {
-            try {
-                const bridge = await this.orm.silent.call("erp.assistant.connection", "get_claude_code_setup", []);
-                if (stopped) {
-                    return;
-                }
-                this.state.bridge = bridge;
-                this.state.bridgeLooks++;
-            } catch (error) {
-                if (error instanceof RPCError) {
-                    throw error; // Signed out, say. Looking again would only repeat it.
-                }
-            }
-            if (!stopped && this.state.bridge?.state !== "ready") {
-                timer = browser.setTimeout(look, 2000);
-            }
-        };
-        look();
-        return () => {
-            stopped = true;
-            browser.clearTimeout(timer);
-        };
-    }
-
-    /** Leaves for the bridge's page, which asks the user and comes back here. */
-    connectClaudeCode() {
-        const leave = () => {
-            const form = document.createElement("form");
-            form.method = "post";
-            form.action = "/erp_assistant/claude_code/connect";
-            const token = Object.assign(document.createElement("input"), {
-                type: "hidden",
-                name: "csrf_token",
-                value: odoo.csrf_token,
-            });
-            form.append(token);
-            document.body.append(form);
-            form.submit();
-        };
-        if (this.typed() === this.savedForm) {
-            return leave();
-        }
-        this.dialog.add(ConfirmationDialog, {
-            title: _t("Discard your changes?"),
-            body: _t("Connecting leaves this page. What you changed here and didn't save will be lost."),
-            confirmLabel: _t("Discard and connect"),
-            confirm: leave,
-            cancel: () => {},
-        });
-    }
-
-    openChat() {
-        return this.action.doAction("erp_assistant.conversation_action_chat", { clearBreadcrumbs: true });
-    }
-
-    async copyBridgeCommand() {
-        try {
-            await browser.navigator.clipboard.writeText(this.bridgeCommand);
-        } catch {
-            this.notification.add(_t("Your browser doesn't allow copying here. Select the command instead."), { type: "warning" });
-            return;
-        }
-        this.notification.add(_t("Command copied."), { type: "success" });
-    }
-
-    connectLocal() {
-        if (this.tab.connect.tabId) {
-            this.state.form.tabId = this.tab.connect.tabId;
-            return;
-        }
-        this.notification.add(this.tab.connect.comingSoon.toString(), { type: "info" });
     }
 }
 
