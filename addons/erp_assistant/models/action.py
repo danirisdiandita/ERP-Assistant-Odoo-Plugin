@@ -3,7 +3,7 @@ import logging
 from collections import namedtuple
 from datetime import timedelta
 
-from odoo import Command, _, api, fields, models
+from odoo import Command, _, _lt, api, fields, models
 from odoo.exceptions import AccessError, UserError
 from odoo.tools import format_amount, formatLang, html2plaintext
 
@@ -52,6 +52,9 @@ NOTES = {
     "failed": "[Approval] The user approved: {summary}. It failed, nothing was changed: {error}",
     "undone": "[Approval] The user undid: {summary}.",
 }
+CHANGED_SINCE = _lt(
+    "Something on this card changed after it was proposed, so nothing was done. Ask for it again to see it as it is now."
+)
 PROPOSAL_NOTE = (
     "Nothing has been written yet. The change happens only if the user clicks the approve "
     "button on the card shown in the chat. Do not say it is done: tell the user what you "
@@ -141,8 +144,9 @@ class ErpAssistantAction(models.Model):
         if plan_step is not None:
             plan = conversation._current_plan()
             plan._check_step(plan_step)
-        change = self._prepare(operation, model, record_id, values, action_name, undo_of)
-        preview = self._preview(change) + self._dry_run(change)
+        checked = self._in_user_locale()
+        change = checked._prepare(operation, model, record_id, values, action_name, undo_of)
+        preview = checked._preview(change) + checked._dry_run(change)
         action = self.with_context(erp_assistant_action=_PROPOSING).create({
             "conversation_id": conversation.id,
             "user_id": self.env.uid,
@@ -162,6 +166,10 @@ class ErpAssistantAction(models.Model):
             "preview": preview,
         })
         return {"status": "awaiting_approval", "action_id": action.id, "summary": summary, "note": PROPOSAL_NOTE}
+
+    def _in_user_locale(self):
+        """The preview is compared again on approval, so it can't depend on where it is built."""
+        return self.with_context(lang=self.env.user.lang, tz=self.env.user.tz)
 
     # Each operation has a _prepare_<operation> (check access and state, clean the
     # values, return a Change) and an _apply_<operation> (write it, return the record
@@ -286,7 +294,7 @@ class ErpAssistantAction(models.Model):
         result = result if isinstance(result, models.BaseModel) and result else record
         self.env.flush_all()
         undo = None
-        if spec.get("undo"):
+        if spec.get("undo") and change.risk != "external":
             undo = {"state": record.state if "state" in record._fields else None,
                     "result_model": result._name, "result_ids": result.ids}
         return result, undo
@@ -343,7 +351,7 @@ class ErpAssistantAction(models.Model):
         try:
             with self.env.cr.savepoint() as savepoint:
                 record, _undo = self._apply(change)
-                rows = [] if change.operation in ("delete", "undo") else self._preview_totals(record)
+                rows = self._result_rows(change, record)
                 savepoint.close(rollback=True)
         finally:
             # What the rolled-back write scheduled for the commit must not run.
@@ -353,6 +361,31 @@ class ErpAssistantAction(models.Model):
                 queue.data.clear()
                 queue.data.update(data)
         return rows
+
+    @api.model
+    def _result_rows(self, change, record):
+        return [] if change.operation in ("delete", "undo") else self._preview_totals(record)
+
+    def _run_approved(self):
+        """Write this change if it is still exactly what its card shows. Returns ``(result, undo)``."""
+        this = self._in_user_locale().with_company(self.company_id)
+        change = this._prepare(
+            self.operation, self.model, self.record_id, self.values, self.action_name, self.undo_of_id
+        )
+        # The card's last rows come from the dry run, which needs the written record.
+        rows = this._preview(change)
+        if change.risk != self.risk or rows != self.preview[:len(rows)]:
+            raise UserError(str(CHANGED_SINCE))
+        name = change.target.display_name if change.target else ""
+        record, undo = this._apply(change)
+        dry_run = self.operation != "action" or change.spec.get("dry_run", True)
+        if dry_run and rows + this._result_rows(change, record) != self.preview:
+            raise UserError(str(CHANGED_SINCE))
+        if self.undo_of_id:
+            self.undo_of_id._mark_undone()
+        if record:
+            return self._result(record), undo
+        return {"id": False, "display_name": clean_text(name or "", RESULT_TEXT_LIMIT), "url": ""}, undo
 
     # ------------------------------------------------------------------- undo
 
@@ -508,16 +541,7 @@ class ErpAssistantAction(models.Model):
         if state == "done":
             try:
                 with self.env.cr.savepoint():
-                    change = self._prepare(
-                        self.operation, self.model, self.record_id, self.values, self.action_name, self.undo_of_id
-                    )
-                    name = change.target.display_name if change.target else ""
-                    record, undo = self._apply(change)
-                    if self.undo_of_id:
-                        self.undo_of_id._mark_undone()
-                    result = self._result(record) if record else {
-                        "id": False, "display_name": clean_text(name or "", RESULT_TEXT_LIMIT), "url": "",
-                    }
+                    result, undo = self._run_approved()
                 decide.write({"result": result, "undo": undo or False})
             except UserError as e:  # includes AccessError and ValidationError
                 decide.write({"state": "failed", "error": str(e)})

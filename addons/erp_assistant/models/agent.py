@@ -179,8 +179,11 @@ class ErpAssistantAgent(models.AbstractModel):
                         "app": {"type": "string", "description": "The app's technical name, e.g. 'sale_management'."},
                         "level": {
                             "type": "string",
-                            "enum": ["read", "draft"],
-                            "description": "read to look records up, draft to also propose new or edited drafts.",
+                            "enum": ["read", "draft", "act"],
+                            "description": (
+                                "read to look records up, draft to also propose new or edited drafts, act to "
+                                "also propose business actions, deleting, and editing records past draft."
+                            ),
                         },
                         "reason": {
                             "type": "string",
@@ -414,9 +417,10 @@ class ErpAssistantAgent(models.AbstractModel):
         ``parameters``   (optional) JSON schema properties; ``required`` lists the mandatory ones
         ``method``       ``_action_<name>(record, **params)`` on this model; does it, and may return
                          the record it made (an invoice, say), which the card then links to
-        ``risk``         "commit" or "external" (leaves Odoo or can't be undone), or the name of a
+        ``risk``         "draft", "commit" or "external" (leaves Odoo or can't be undone), or the name of a
                          ``_risk_<name>(record, **params)`` method returning one
-        ``preview``      (optional) ``_preview_<name>(record, **params)`` returning (label, value) rows
+        ``preview``      (optional) ``_preview_<name>(record, **params)`` returning (label, value) rows.
+                         Built again on approval: a row that differs by then stops the action
         ``undo``         (optional) ``_undo_<name>(record, results)`` reversing it, only when that
                          really restores the business state
         ``dry_run``      False when running it reaches outside the database
