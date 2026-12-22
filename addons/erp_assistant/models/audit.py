@@ -8,6 +8,7 @@ class ErpAssistantAction(models.Model):
     """What the audit log shows of a change. Everything here is read from the stored change."""
 
     _inherit = "erp.assistant.action"
+    _rec_name = "summary"
 
     record_name = fields.Char(compute="_compute_audit")
     preview_html = fields.Html("Details", compute="_compute_audit", sanitize=False)
