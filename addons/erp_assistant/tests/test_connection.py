@@ -15,7 +15,8 @@ class TestConnection(TransactionCase):
     def setUpClass(cls):
         super().setUpClass()
         cls.params = cls.env["ir.config_parameter"].sudo()
-        for name in ("provider", "model", "anthropic_api_key", "openai_api_key", "openrouter_api_key", "audience"):
+        for name in ("provider", "model", "anthropic_api_key", "openai_api_key", "openrouter_api_key", "audience",
+                     "claude_code_api_key", "claude_code_user_id"):
             cls.params.set_param(f"erp_assistant.{name}", False)
         cls.admin = cls.env.ref("base.user_admin")
         cls.user = new_test_user(cls.env, login="connection_user", groups="base.group_user")
@@ -97,7 +98,8 @@ class TestConnection(TransactionCase):
             "provider": "openrouter",
             "model": "openai/gpt-5",
             "audience": {"mode": "everyone", "user_ids": []},
-            "has_key": {"openrouter": True, "anthropic": False, "openai": True},
+            "bridge_host": settings["bridge_host"],
+            "has_key": {"openrouter": True, "anthropic": False, "claude_code": False, "openai": True},
             "limits": {"user_daily_tokens": 0, "company_monthly_tokens": 0},
             "prices": {"input": 0.0, "output": 0.0},
         })
