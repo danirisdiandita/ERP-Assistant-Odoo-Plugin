@@ -289,6 +289,9 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
 - **Chat rendering**: `chat/markdown.js` parses assistant text to data and `markdown.xml` renders
   it. Never use `t-raw`; links go through `safeHref`. `state.chats` holds the opened chats by id,
   so a reply can't land in another chat; `chat.live` is the reply being made, streamed or polled.
+- **Export** (`export.py`): the download button on a chat posts to `/erp_assistant/chat/export`, which
+  renders `get_chat_messages` as Markdown. A new message role needs an entry in `RENDERERS`.
+  Chat text goes through `_safe`, so record data can't add HTML or images to the file.
 - **Pause**: `erp.assistant.connection.set_paused(True)` refuses every reply and every approval.
 - **Approval** (`models/action.py`, `erp.assistant.action`): every write tool checks and
   dry-runs the write (rolled back), then stores a `pending` action with the model's

@@ -1,6 +1,6 @@
 {
     "name": "ERP Assistant",
-    "version": "17.0.2.0.0",
+    "version": "17.0.2.1.0",
     "summary": "AI chat assistant that works inside Odoo",
     "description": """
 Chat with an AI assistant that acts in Odoo through tools.

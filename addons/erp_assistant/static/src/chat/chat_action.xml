@@ -24,7 +24,13 @@
                                 t-on-click="() => this.openSession(session.id)" t-esc="session.name"/>
                         <span t-if="session.running" class="o_erp_assistant_running" role="img"
                               title="Working on a reply" aria-label="Working on a reply"/>
-                        <button t-else="" type="button" class="o_erp_assistant_delete" title="Delete chat"
+                        <button t-if="!session.running" type="button" class="o_erp_assistant_session_button" title="Export chat"
+                                t-attf-aria-label="Export chat {{ session.name }}"
+                                t-on-click="() => this.exportSession(session)">
+                            <i class="fa fa-download" aria-hidden="true"/>
+                        </button>
+                        <button t-if="!session.running" type="button" title="Delete chat"
+                                class="o_erp_assistant_session_button o_erp_assistant_delete"
                                 t-attf-aria-label="Delete chat {{ session.name }}"
                                 t-on-click="() => this.deleteSession(session)">
                             <i class="fa fa-trash-o" aria-hidden="true"/>
