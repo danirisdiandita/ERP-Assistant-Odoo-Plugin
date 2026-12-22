@@ -1,7 +1,7 @@
 {
     "name": "ERP Assistant - Invoicing",
     "version": "17.0.1.2.0",
-    "summary": "Lets ERP Assistant find customers and products and create draft invoices",
+    "summary": "Lets ERP Assistant draft, post, send, pay and credit invoices",
     "category": "Productivity",
     "author": "Norma Dani Risdiandita",
     "license": "LGPL-3",
