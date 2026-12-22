@@ -274,7 +274,8 @@ export class SettingsAction extends Component {
                 : { mode: "members", user_ids: form.audience === "me" ? [this.user.userId] : form.members };
         return {
             connection: { provider: this.tab.provider, api_key: form.keys[this.tab.id], model: form.models[this.tab.id] },
-            audience,
+            // Not asked for on a personal tab, so what another tab left there stays unsaved.
+            audience: this.tab.personal ? JSON.parse(this.saved?.audience || "null") : audience,
             app_access: { ...form.levels },
             limits: this.numbers(LIMITS),
             prices: this.numbers(PRICES),
@@ -402,7 +403,12 @@ export class SettingsAction extends Component {
     }
 
     async copyBridgeCommand() {
-        await browser.navigator.clipboard.writeText(this.bridgeCommand);
+        try {
+            await browser.navigator.clipboard.writeText(this.bridgeCommand);
+        } catch {
+            this.notification.add(_t("Your browser doesn't allow copying here. Select the command instead."), { type: "warning" });
+            return;
+        }
         this.notification.add(_t("Command copied."), { type: "success" });
     }
 

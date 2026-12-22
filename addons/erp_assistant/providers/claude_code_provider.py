@@ -11,7 +11,7 @@ from .base import ProviderError, ProviderTurn, ToolCall
 
 # The bridge sends a line every few seconds while Claude Code works.
 TIMEOUT_SECONDS = 30
-CONNECTION_CODE = re.compile(r"http://[A-Za-z0-9.-]+:\d{1,5}/[A-Za-z0-9_-]{32,}")
+CONNECTION_CODE = re.compile(r"(http://[A-Za-z0-9.-]+:\d{1,5})/([A-Za-z0-9_-]{32,})")
 UNREACHABLE = "Claude Code can't be reached. Start the bridge on your computer, then try again."
 TRANSCRIPT_NOTE = """
 
@@ -26,11 +26,8 @@ def transcript(history):
     """The neutral history as the content of one user message, which is all Claude Code takes.
 
     One block per turn, so that the blocks of earlier steps stay the same and are cached. JSON
-    keeps record data from posing as another turn.
+    keeps record data from posing as another turn, and the bridge accepts no other text.
     """
-    if len(history) == 1:
-        first = history[0]
-        return [*map(file_block, first.get("files") or []), {"type": "text", "text": first["content"] or "See the files."}]
     content = []
     for item in history:
         line = {"role": item["role"], "content": item["content"]}
@@ -40,25 +37,50 @@ def transcript(history):
             line.update(tool_call_id=item["tool_call_id"], name=item["name"], is_error=bool(item.get("is_error")))
         files = item.get("files") or []
         if files:
-            line["files"] = [file["name"] for file in files]
+            line["files"] = [
+                {"name": file["name"], **({"text": file["text"]} if file["kind"] == "text" else {})} for file in files
+            ]
         content.append({"type": "text", "text": json.dumps(line, ensure_ascii=False)})
-        content += map(file_block, files)
+        content += [file_block(file) for file in files if file["kind"] != "text"]
     return content
+
+
+def _request(method, code, path, **kwargs):
+    """Call the bridge. The token goes in a header, and errors leave out their cause, so that
+    neither reaches a log or a traceback."""
+    url, token = CONNECTION_CODE.fullmatch(code).groups()
+    with requests.Session() as session:
+        session.trust_env = False  # The bridge is near: a proxy has no business with the chat.
+        try:
+            return session.request(
+                method, url + path, headers={"Authorization": f"Bearer {token}"}, allow_redirects=False, **kwargs)
+        except requests.RequestException:
+            raise ProviderError(UNREACHABLE) from None
 
 
 def check_connection(code):
     """Raise unless ``code`` leads to a bridge whose Claude Code is signed in."""
     if not CONNECTION_CODE.fullmatch(code or ""):
         raise ProviderError("This isn't a connection code. Copy the whole line the bridge prints.")
-    try:
-        response = requests.get(f"{code}/status", timeout=20, allow_redirects=False)
-        signed_in = response.status_code == 200 and response.json().get("signed_in")
-    except (requests.RequestException, ValueError, AttributeError) as e:
-        raise ProviderError(UNREACHABLE) from e
+    response = _request("GET", code, "/status", timeout=20)
     if response.status_code != 200:
         raise ProviderError("The bridge doesn't accept this connection code. Copy the one it prints now.")
+    try:
+        signed_in = response.json()["signed_in"]
+    except (ValueError, KeyError, TypeError):
+        raise ProviderError(UNREACHABLE) from None
     if not signed_in:
         raise ProviderError("Claude Code isn't signed in. Run `claude` on your computer and sign in.")
+
+
+def _lines(response):
+    buffer = bytearray()
+    for piece in response.iter_content(1):
+        if piece == b"\n":
+            yield json.loads(buffer)
+            buffer.clear()
+        else:
+            buffer += piece
 
 
 def bridge_host():
@@ -83,12 +105,12 @@ class ClaudeCodeProvider:
     def __init__(self, model=None, api_key=None):
         if not CONNECTION_CODE.fullmatch(api_key or ""):
             raise ProviderError("Claude Code isn't connected. Connect it in Settings > AI provider.")
-        self.url = api_key
+        self.code = api_key
         self.model = model
 
     def stream(self, system, history, tools):
         body = {
-            "system": system if len(history) == 1 else system + TRANSCRIPT_NOTE,
+            "system": system + TRANSCRIPT_NOTE,
             "content": transcript(history),
             "tools": [
                 {"name": t["name"], "description": t["description"], "inputSchema": t["parameters"]} for t in tools
@@ -97,20 +119,17 @@ class ClaudeCodeProvider:
         }
         turn = None
         try:
-            with requests.post(
-                f"{self.url}/turn", json=body, stream=True, timeout=TIMEOUT_SECONDS, allow_redirects=False,
-            ) as response:
+            with _request("POST", self.code, "/turn", json=body, stream=True, timeout=TIMEOUT_SECONDS) as response:
                 if response.status_code != 200:
                     raise ProviderError("The Claude Code bridge refused the request. Connect it again in Settings.")
-                for line in response.iter_lines(chunk_size=1):
-                    event = json.loads(line)
+                for event in _lines(response):
                     if event.get("error"):
                         raise ProviderError(event["error"])
                     if event.get("text"):
                         yield event["text"]
                     turn = event.get("turn") or turn
-        except (requests.RequestException, ValueError) as e:
-            raise ProviderError(UNREACHABLE) from e
+        except (requests.RequestException, ValueError):
+            raise ProviderError(UNREACHABLE) from None
         if not turn:
             raise ProviderError("Claude Code stopped before it finished. Try again.")
         return ProviderTurn(

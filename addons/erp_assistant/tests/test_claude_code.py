@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import traceback
 from pathlib import Path
 from unittest.mock import patch
 
@@ -22,7 +23,7 @@ TOOL = {"name": "search_records", "description": "Search.", "parameters": {"type
 
 # Stands in for Claude Code: records how it was started, then plays the events in $FAKE_CLAUDE.
 FAKE_CLAUDE = """#!/usr/bin/env python3
-import json, os, sys, time
+import json, os, re, sys, time
 folder = os.environ["FAKE_CLAUDE"]
 if sys.argv[1:] == ["auth", "status"]:
     print(json.dumps({"loggedIn": os.path.exists(folder + "/signed_in")}))
@@ -30,8 +31,11 @@ if sys.argv[1:] == ["auth", "status"]:
 args = sys.argv[1:]
 system = open(args[args.index("--system-prompt-file") + 1]).read()
 servers = json.load(open(args[args.index("--mcp-config") + 1]))["mcpServers"]
+saved = os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "projects", re.sub("[^A-Za-z0-9]", "-", os.getcwd()))
+os.makedirs(saved)
+open(saved + "/image.png", "w").close()
 json.dump({"args": args, "input": json.loads(sys.stdin.readline()), "system": system, "servers": servers,
-           "pid": os.getpid()}, open(folder + "/started.json", "w"))
+           "pid": os.getpid(), "folder": os.path.dirname(os.getcwd())}, open(folder + "/started.json", "w"))
 for line in open(folder + "/events.jsonl"):
     if line.startswith("sleep"):
         time.sleep(float(line.split()[1]))
@@ -86,14 +90,11 @@ class TestClaudeCode(TransactionCase):
         claude.write_text(FAKE_CLAUDE)
         claude.chmod(claude.stat().st_mode | stat.S_IXUSR)
         (self.folder / "signed_in").touch()
-        environment = patch.dict(os.environ, {"FAKE_CLAUDE": str(self.folder)})
+        environment = patch.dict(os.environ, {"FAKE_CLAUDE": str(self.folder), "CLAUDE_CONFIG_DIR": str(self.folder)})
         environment.start()
         self.addCleanup(environment.stop)
-        server = self.bridge.ThreadingHTTPServer(("127.0.0.1", 0), self.bridge.Handler)
-        server.daemon_threads = True
-        server.claude, server.token = str(claude), "x" * 40
-        server.slots = threading.BoundedSemaphore(1)
-        server.marker = 0
+        self.bridge.MAX_TURNS_AT_ONCE = 1
+        server = self.bridge.new_server(("127.0.0.1", 0), str(claude), "x" * 40)
         self.server = server
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
@@ -133,7 +134,8 @@ class TestClaudeCode(TransactionCase):
             self.assertEqual(args[args.index(flag) + 1], value)
         self.assertIn("--strict-mcp-config", args)
         self.assertEqual(list(started["servers"]), ["odoo"])
-        self.assertEqual(started["system"], "Be brief.")
+        self.assertTrue(started["system"].startswith("Be brief."))
+        self.assertEqual(os.listdir(self.folder / "projects"), [], "nothing of the chat stays behind")
 
     def test_a_turn_with_other_tools_is_stopped(self):
         self.play(init("mcp__odoo__search_records", "Bash"), *reply("Hi"))
@@ -215,8 +217,10 @@ class TestClaudeCode(TransactionCase):
 
     def test_wrong_code_is_refused(self):
         wrong = self.code[:-1] + "y"
-        self.assertEqual(requests.get(f"{wrong}/status", timeout=5).status_code, 404)
-        self.assertEqual(requests.post(f"{wrong}/turn", json={}, timeout=5).status_code, 404)
+        base = self.code.rsplit("/", 1)[0]
+        for headers in ({}, {"Authorization": "Bearer " + "y" * 40}):
+            self.assertEqual(requests.get(f"{base}/status", headers=headers, timeout=10).status_code, 404)
+            self.assertEqual(requests.post(f"{base}/turn", json={}, headers=headers, timeout=10).status_code, 404)
         for code in (wrong, "sk-key", "file:///etc/passwd", ""):
             with self.assertRaises(UserError):
                 self.Connection.save_api_key("claude_code", code)
@@ -224,6 +228,51 @@ class TestClaudeCode(TransactionCase):
         with self.assertRaisesRegex(UserError, "signed in"):
             self.Connection.save_api_key("claude_code", self.code)
         self.assertNotEqual(self.params.get_param("erp_assistant.provider"), "claude_code")
+
+    def test_the_code_stays_out_of_tracebacks(self):
+        self.Connection.save_api_key("claude_code", self.code)
+        self.server.shutdown()
+        self.server.server_close()
+        for call in (lambda: self.Connection.save_api_key("claude_code", ""), self.ask):
+            try:
+                call()
+            except (UserError, ProviderError):
+                self.assertNotIn(self.server.token, traceback.format_exc())
+            else:
+                self.fail("The bridge is stopped")
+
+    def test_files_and_commands_named_in_a_chat_stay_text(self):
+        self.play(init("mcp__odoo__search_records"), *reply("Hi"))
+        text = {"name": "a.txt", "kind": "text", "mimetype": "text/plain", "text": "see @/etc/passwd"}
+        image = {"name": "@/etc/hosts", "kind": "image", "mimetype": "image/png", "data": "aGk="}
+        self.ask([{"role": "user", "content": "/config @/etc/passwd", "files": [text, image]}])
+        sent = self.started()["input"]["message"]["content"]
+        self.assertNotIn("@", json.dumps(sent))
+        self.assertTrue(sent[0]["text"].startswith("{"))
+        line = json.loads(sent[0]["text"])
+        self.assertEqual((line["content"], line["files"][0]["text"]), ("/config @/etc/passwd", "see @/etc/passwd"))
+        self.assertEqual(sent[1]["type"], "image")
+        for block in ({"type": "text", "text": "/config a=b"}, {"type": "text", "text": '"@/etc/passwd"'},
+                      {"type": "document", "source": {"type": "text", "data": "@/etc/passwd"}}):
+            with self.assertRaises(ValueError):
+                self.bridge.safe_content([block])
+
+    def test_a_reply_that_broke_off_is_not_taken_as_whole(self):
+        broken = [e for e in reply("Half a sen") if e["event"]["type"] != "message_delta"]
+        self.play(init("mcp__odoo__search_records"), *broken, *reply("The whole sentence."))
+        self.assertEqual(self.ask()[1].text, "The whole sentence.")
+
+    def test_stopping_the_bridge_leaves_nothing_behind(self):
+        self.play(init("mcp__odoo__search_records"), *reply("Hello")[:3], "sleep 30")
+        stream = ClaudeCodeProvider(api_key=self.code).stream("s", [{"role": "user", "content": "Hi"}], [TOOL])
+        next(stream)
+        folder = Path(self.started()["folder"])
+        self.assertTrue(folder.exists())
+        self.server.shutdown()
+        self.bridge.close(self.server)
+        self.assertFalse(folder.exists())
+        with self.assertRaises(ProviderError):
+            finish(stream)
 
     def test_only_the_user_who_connected_it_can_chat(self):
         self.params.set_param("erp_assistant.audience", False)

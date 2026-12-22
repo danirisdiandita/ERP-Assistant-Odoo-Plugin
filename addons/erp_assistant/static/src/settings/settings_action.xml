@@ -62,7 +62,7 @@
                                     </p>
                                     <ol>
                                         <li>
-                                            On the computer where you use Claude Code,
+                                            On the computer that runs this Odoo server, where Claude Code must be installed too,
                                             <a href="/erp_assistant/static/bridge/claude_code_bridge.py" download="claude_code_bridge.py">download the bridge</a>.
                                         </li>
                                         <li>
@@ -118,7 +118,8 @@
                             <h2 id="o_erp_assistant_audience_label">Who can use it</h2>
                             <p class="text-muted">People who aren't allowed see the chat locked.</p>
                             <div t-if="tab.personal" class="alert alert-info mb-0">
-                                Only you. Claude Code runs on your own Claude plan, which can't be shared with other people.
+                                Only the administrator who connects it. Claude Code runs on their own Claude plan, which can't be
+                                shared with other people.
                                 Use an API key to let others chat.
                             </div>
                             <div t-if="!tab.personal" class="btn-group" role="radiogroup" aria-labelledby="o_erp_assistant_audience_label">

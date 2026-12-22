@@ -6,7 +6,7 @@ ERP Assistant > Settings > AI provider > Claude Code:
 
     python3 claude_code_bridge.py
 
-It needs Python 3.9 and Claude Code, nothing else. Stop it with Ctrl+C.
+It needs Linux or macOS, Python 3.9 and Claude Code, nothing else. Stop it with Ctrl+C.
 
 For each step of a reply, Odoo posts the system prompt, the chat and its tool definitions,
 and this runs one `claude -p` turn. Claude Code gets no built-in tools, settings, plugins or
@@ -14,9 +14,11 @@ other MCP servers: it can only name an Odoo tool to call. Odoo runs the tool, un
 rules and approvals. Your sign-in stays in Claude Code; this never reads or sends it.
 """
 import argparse
+import errno
 import hmac
 import json
 import os
+import re
 import secrets
 import shutil
 import signal
@@ -24,6 +26,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -78,7 +81,7 @@ class Turn:
 
     def __init__(self):
         self.model = ""
-        self.stop = "end"
+        self.stop = None  # Until the model says why it stopped, the reply is not whole.
         self.usage = {}
         self.blocks = {}
 
@@ -116,7 +119,7 @@ class Turn:
                 except ValueError:
                     arguments = None
                 calls.append({
-                    "id": block["id"], "name": block["name"][len(TOOL_PREFIX):], "arguments": arguments,
+                    "id": block["id"], "name": block["name"].removeprefix(TOOL_PREFIX), "arguments": arguments,
                 })
         return {
             "text": "\n".join(texts).strip(),
@@ -137,7 +140,7 @@ def command(claude, folder, model):
         claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
         "--include-partial-messages", "--max-turns", "1", "--no-session-persistence",
         # Nothing of this computer: no built-in tools, no settings, only the server below.
-        "--tools", "", "--setting-sources", "", "--strict-mcp-config",
+        "--tools", "", "--disable-slash-commands", "--setting-sources", "", "--strict-mcp-config",
         "--mcp-config", str(folder / "mcp.json"), "--system-prompt-file", str(folder / "system.txt"),
         "--effort", "medium",
     ]
@@ -151,13 +154,41 @@ def stop_process(process):
         pass
 
 
+def forget(work):
+    """Claude Code keeps the images it gets in a folder named after the one it runs in, even
+    without session persistence. ``work`` is new for each turn, so that folder is only ours."""
+    config = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    shutil.rmtree(config / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(work)), ignore_errors=True)
+
+
+def safe_content(content):
+    """Claude Code itself reads the file that ``@path`` in a prompt names, whatever its tools are,
+    and runs a prompt that starts with ``/``. Chats quote customers, so neither may get through:
+    text must be the JSON Odoo sends, where an @ can be written as an escape."""
+    safe = []
+    for block in content:
+        if block["type"] == "text":
+            if not isinstance(json.loads(block["text"]), dict):
+                raise ValueError("Not a line of the chat.")
+            safe.append({"type": "text", "text": block["text"].strip().replace("@", "\\u0040")})
+        elif block["type"] in ("image", "document") and block["source"]["type"] == "base64":
+            source = {name: block["source"][name] for name in ("type", "media_type", "data")}
+            safe.append({"type": block["type"], "source": source})
+        else:
+            raise ValueError("Unknown content.")
+    return safe
+
+
 def run_turn(claude, request, emit, started, marker=None):
     """Run one turn, passing text to ``emit``; returns the turn. ``started`` gets the process."""
-    content = request["content"]
+    try:
+        content = safe_content(request["content"])
+    except (KeyError, TypeError, ValueError) as error:
+        raise BridgeError("The bridge can't read this chat. Download the bridge again.") from error
     if marker:
-        content = [*content[:-1], {**content[-1], "cache_control": marker}]
+        content[-1]["cache_control"] = marker
     with tempfile.TemporaryDirectory(prefix="erp-assistant-") as name:
-        folder = Path(name)
+        folder = Path(name).resolve()
         work = folder / "work"
         work.mkdir()
         (folder / "system.txt").write_text(request["system"], encoding="utf-8")
@@ -168,13 +199,20 @@ def run_turn(claude, request, emit, started, marker=None):
         (folder / "input.jsonl").write_text(json.dumps(message) + "\n", encoding="utf-8")
         env = {key: value for key, value in os.environ.items() if key != "CLAUDECODE"}
         env["ENABLE_TOOL_SEARCH"] = "false"
+        # The second lock on what safe_content keeps out.
+        env["CLAUDE_CODE_DISABLE_ATTACHMENTS"] = "1"
+        # Its answers would come without the events this reads.
+        env["CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK"] = "1"
         # Longer tool descriptions are cut, and Odoo lists its business actions in one.
         env["CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH"] = "200000"
         with open(folder / "input.jsonl", encoding="utf-8") as stdin, open(folder / "errors.txt", "wb") as stderr:
-            process = subprocess.Popen(
-                command(claude, folder, request.get("model")), cwd=work, env=env, stdin=stdin,
-                stdout=subprocess.PIPE, stderr=stderr, encoding="utf-8", start_new_session=True,
-            )
+            try:
+                process = subprocess.Popen(
+                    command(claude, folder, request.get("model")), cwd=work, env=env, stdin=stdin,
+                    stdout=subprocess.PIPE, stderr=stderr, encoding="utf-8", start_new_session=True,
+                )
+            except OSError as error:
+                raise BridgeError("Claude Code could not start. Start the bridge again.") from error
         started(process)
         try:
             return read_turn(process.stdout, emit, folder / "errors.txt", bool(request["tools"]))
@@ -182,6 +220,7 @@ def run_turn(claude, request, emit, started, marker=None):
             stop_process(process)
             process.stdout.close()
             process.wait()
+            forget(work)
 
 
 def run_cached_turn(server, request, emit, started):
@@ -216,7 +255,8 @@ def read_turn(lines, emit, errors, has_tools):
             text = turn.add(message["event"])
             if text:
                 emit(text)
-            if message["event"]["type"] == "message_stop":
+            # Claude Code also ends a message whose connection broke, then tries again.
+            if message["event"]["type"] == "message_stop" and turn.stop:
                 return turn.result()
         elif kind == "result":
             detail = message.get("result") or " ".join(map(str, message.get("errors") or []))
@@ -231,19 +271,21 @@ def read_turn(lines, emit, errors, has_tools):
 class Handler(BaseHTTPRequestHandler):
     server_version = "ErpAssistantBridge"
     sys_version = ""
+    timeout = 60
 
     def log_message(self, *args):
-        pass  # The address holds the connection token.
+        pass
 
-    def allowed(self, action):
-        expected = f"/{self.server.token}/{action}"
-        if hmac.compare_digest(self.path.encode(), expected.encode()):
+    def allowed(self, path):
+        expected = f"Bearer {self.server.token}"
+        given = self.headers.get("Authorization") or ""
+        if hmac.compare_digest(given.encode(), expected.encode()) and self.path == path:
             return True
         self.send_error(404)
         return False
 
     def do_GET(self):
-        if not self.allowed("status"):
+        if not self.allowed("/status"):
             return
         body = json.dumps(sign_in_status(self.server.claude)).encode()
         self.send_response(200)
@@ -253,7 +295,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self):
-        if not self.allowed("turn"):
+        if not self.allowed("/turn"):
             return
         length = self.headers.get("Content-Length") or ""
         if not length.isdigit() or int(length) > MAX_BODY_BYTES:
@@ -270,7 +312,12 @@ class Handler(BaseHTTPRequestHandler):
         self.stream(request)
 
     def stream(self, request):
+        if not self.server.slots.acquire(blocking=False):
+            line = {"error": "Claude Code is busy with other replies. Try again in a minute."}
+            self.wfile.write(json.dumps(line).encode() + b"\n")
+            return
         lock, over, processes = threading.Lock(), threading.Event(), []
+        self.server.turns.append(processes)
         timed_out = threading.Event()
 
         def send(**line):
@@ -295,9 +342,6 @@ class Handler(BaseHTTPRequestHandler):
             for process in processes:
                 stop_process(process)
 
-        if not self.server.slots.acquire(blocking=False):
-            send(error="Claude Code is busy with other replies. Try again in a minute.")
-            return
         threading.Thread(target=watch, daemon=True).start()
         try:
             turn = run_cached_turn(self.server, request, lambda text: send(text=text), processes.append)
@@ -313,6 +357,7 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             over.set()
             self.server.slots.release()
+            self.server.turns.remove(processes)
 
 
 def sign_in_status(claude):
@@ -321,6 +366,31 @@ def sign_in_status(claude):
         return {"signed_in": bool(json.loads(done.stdout).get("loggedIn"))}
     except (OSError, ValueError, AttributeError, subprocess.TimeoutExpired):
         return {"signed_in": False}
+
+
+def new_server(address, claude, token):
+    server = ThreadingHTTPServer(address, Handler)
+    server.daemon_threads = True
+    server.claude, server.token = claude, token
+    server.slots = threading.BoundedSemaphore(MAX_TURNS_AT_ONCE)
+    server.marker = 0
+    server.turns = []  # For each turn under way, the processes it started.
+    return server
+
+
+def close(server):
+    """Stop the turns under way and let them delete their files, which hold the chat."""
+    deadline = time.monotonic() + 5
+    while server.turns and time.monotonic() < deadline:
+        for processes in list(server.turns):
+            for process in processes:
+                stop_process(process)
+        time.sleep(0.05)
+    server.server_close()
+
+
+def interrupt(*_args):
+    raise KeyboardInterrupt
 
 
 def load_token():
@@ -353,13 +423,15 @@ def main():
     if not sign_in_status(claude)["signed_in"]:
         sys.exit("Claude Code isn't signed in. Run `claude`, sign in, then start this again.")
     try:
-        server = ThreadingHTTPServer((options.host, options.port), Handler)
+        server = new_server((options.host, options.port), claude, load_token())
     except OSError as error:
-        sys.exit(f"Can't listen on {options.host}:{options.port}: {error.strerror}. Is the bridge already running?")
-    server.daemon_threads = True
-    server.claude, server.token = claude, load_token()
-    server.slots = threading.BoundedSemaphore(MAX_TURNS_AT_ONCE)
-    server.marker = 0
+        hint = {
+            errno.EADDRINUSE: "Is the bridge already running?",
+            errno.EADDRNOTAVAIL: "Run it on the computer that runs your Odoo server.",
+        }.get(error.errno, "")
+        sys.exit(f"Can't listen on {options.host}:{options.port}: {error.strerror}. {hint}")
+    signal.signal(signal.SIGTERM, interrupt)
+    signal.signal(signal.SIGHUP, interrupt)
     print("ERP Assistant can now use Claude Code on this computer.\n")
     print("Connection code (keep it secret, it lets its holder use your Claude plan):\n")
     print(f"    http://{options.host}:{options.port}/{server.token}\n")
@@ -369,6 +441,8 @@ def main():
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nStopped.")
+    finally:
+        close(server)
 
 
 if __name__ == "__main__":
