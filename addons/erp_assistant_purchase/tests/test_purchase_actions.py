@@ -3,7 +3,7 @@ from odoo.exceptions import UserError
 from odoo.tests import new_test_user, tagged
 
 from odoo.addons.account.tests.common import AccountTestInvoicingCommon
-from odoo.addons.erp_assistant_mail.tests.common import ActionCase
+from odoo.addons.erp_assistant.tests.common import ActionCase
 from odoo.addons.mail.tests.common import MockEmail
 
 

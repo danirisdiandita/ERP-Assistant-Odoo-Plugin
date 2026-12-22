@@ -5,7 +5,7 @@ from odoo.tests import TransactionCase, new_test_user, tagged
 
 from odoo.addons.mail.tests.common import MockEmail
 
-from .common import ActionCase
+from odoo.addons.erp_assistant.tests.common import ActionCase
 
 
 @tagged("post_install", "-at_install")

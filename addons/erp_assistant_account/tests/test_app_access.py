@@ -7,7 +7,7 @@ from odoo.tests import new_test_user, tagged
 from odoo.addons.account.tests.common import AccountTestInvoicingCommon
 from odoo.addons.erp_assistant.tests.common import chat_agent, fake_provider, run_tool, text_turn, tool_turn
 
-READ_TOOLS = {"find_apps", "request_app_access", "get_context", "describe_model", "search_records", "count_records", "group_records"}
+READ_TOOLS = {"list_activities", "find_apps", "request_app_access", "get_context", "describe_model", "search_records", "count_records", "group_records"}
 DRAFT_TOOLS = {"create_record", "update_record", "propose_plan", "list_changes", "undo_change"}
 ACT_TOOLS = {"run_action", "delete_record"}
 
@@ -38,7 +38,7 @@ class TestAppAccess(AccountTestInvoicingCommon):
         proposal = self.run_tool(name, **arguments)
         self.assertEqual(proposal["status"], "awaiting_approval")
         card = self.env["erp.assistant.action"].decide_action(proposal["action_id"], True)
-        self.assertEqual(card["state"], "done", card["error"])
+        self.assertEqual(card["state"], "done", (card["error"], card["preview"]))
         return card["result"]
 
     def assert_refused(self, name, agent=None, **arguments):

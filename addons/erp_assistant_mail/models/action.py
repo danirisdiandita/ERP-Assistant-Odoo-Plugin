@@ -1,16 +1,8 @@
 from odoo import _, api, fields, models
-from odoo.tools import format_datetime
 
 
 class ErpAssistantAction(models.Model):
     _inherit = "erp.assistant.action"
-
-    @api.model
-    def _dry_run(self, change):
-        target = change.target.with_context(erp_assistant_dry_run=True)
-        return super(ErpAssistantAction, self.with_context(erp_assistant_dry_run=True))._dry_run(
-            change._replace(target=target)
-        )
 
     @api.model
     def _prepare(self, operation, *args, **kwargs):
@@ -39,10 +31,3 @@ class ErpAssistantAction(models.Model):
             attendees = nobody.browse(change.values["partner_ids"][0][2])
         emailed = attendees if "start" in change.values else attendees - current
         return (emailed - self.env.user.partner_id).filtered("email")
-
-    @api.model
-    def _preview_value(self, attrs, value):
-        # Stored in UTC: the user must approve the time on their own clock.
-        if attrs["type"] == "datetime" and value:
-            return f"{format_datetime(self.env, value)} ({self.env.user.tz or 'UTC'})"
-        return super()._preview_value(attrs, value)

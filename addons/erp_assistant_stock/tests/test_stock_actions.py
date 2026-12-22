@@ -3,7 +3,7 @@ from unittest.mock import patch
 from odoo import Command
 from odoo.tests import TransactionCase, new_test_user, tagged
 
-from odoo.addons.erp_assistant_mail.tests.common import ActionCase
+from odoo.addons.erp_assistant.tests.common import ActionCase
 from odoo.addons.stock.models.stock_picking import Picking
 
 

@@ -91,14 +91,6 @@ class ErpAssistantAgent(models.AbstractModel):
         ]
 
     @api.model
-    def _tool_get_context(self):
-        return {
-            **super()._tool_get_context(),
-            "timezone": self.env.user.tz or "UTC",
-            "datetime_note": "Datetime fields are read and written in UTC. Convert from and to the user's timezone.",
-        }
-
-    @api.model
     def _tool_list_activities(self, model=None, record_id=None):
         access = self.env["erp.assistant.access"]
         if (model is None) != (record_id is None):

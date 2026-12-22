@@ -5,7 +5,7 @@ from datetime import timedelta
 
 from odoo import Command, _, _lt, api, fields, models
 from odoo.exceptions import AccessError, UserError
-from odoo.tools import format_amount, formatLang, html2plaintext
+from odoo.tools import format_amount, format_datetime, formatLang, html2plaintext
 
 from .access import DRAFT_STATES, NO_MAIL_CONTEXT, clean_text
 from .agent import CONVERSATION_KEY
@@ -290,11 +290,14 @@ class ErpAssistantAction(models.Model):
     def _apply_action(self, change):
         record, spec = change.target, change.spec
         agent = self.env["erp.assistant.agent"]
+        before = self._snapshot(record, spec["restores"]) if "restores" in spec else None
         result = getattr(agent, spec["method"])(record, **change.values)
         result = result if isinstance(result, models.BaseModel) and result else record
         self.env.flush_all()
         undo = None
-        if spec.get("undo") and change.risk != "external":
+        if before is not None:
+            undo = {"before": before, "after": self._snapshot(record, spec["restores"])}
+        elif spec.get("undo") and change.risk != "external":
             undo = {"state": record.state if "state" in record._fields else None,
                     "result_model": result._name, "result_ids": result.ids}
         return result, undo
@@ -306,7 +309,7 @@ class ErpAssistantAction(models.Model):
         if original.operation == "create":
             record.unlink()
             record = record.browse()
-        elif original.operation == "update":
+        elif "before" in undo:
             values = {}
             for name, before in undo["before"].items():
                 field = record._fields[name]
@@ -346,6 +349,8 @@ class ErpAssistantAction(models.Model):
         take back (a mail server, a payment provider), so it is only previewed."""
         if change.operation == "action" and not change.spec.get("dry_run", True):
             return []
+        change = change._replace(target=change.target.with_context(erp_assistant_dry_run=True))
+        self = self.with_context(erp_assistant_dry_run=True)
         callbacks = [(queue, list(queue._funcs), dict(queue.data))
                      for queue in (self.env.cr.precommit, self.env.cr.postcommit)]
         try:
@@ -403,7 +408,7 @@ class ErpAssistantAction(models.Model):
             raise UserError(_("The record no longer exists, so there is nothing to undo."))
         if self.operation == "create":
             same = str(record.write_date) == self.undo["written"]
-        elif self.operation == "update":
+        elif "after" in self.undo:
             same = self._snapshot(record, list(self.undo["after"])) == self.undo["after"]
         else:
             same = "state" not in record._fields or record.state == self.undo["state"]
@@ -442,6 +447,8 @@ class ErpAssistantAction(models.Model):
     def _preview(self, change):
         rows = []
         if change.target:
+            # Odoo caches the name even when a field it shows (a move's ref) has changed.
+            change.target.invalidate_recordset(["display_name"])
             rows.append({"label": _("Record"), "value": clean_line(change.target.display_name, PREVIEW_LIMIT)})
         if change.operation == "action":
             rows.append({"label": _("Action"), "value": change.spec["label"]})
@@ -490,6 +497,9 @@ class ErpAssistantAction(models.Model):
             text = dict(attrs.get("selection") or []).get(value, value)
         elif ftype == "html":
             text = html2plaintext(value)
+        elif ftype == "datetime":
+            # Stored in UTC: the user must approve the time on their own clock.
+            text = f"{format_datetime(self.env, value)} ({self.env.user.tz or 'UTC'})"
         elif ftype in ("float", "monetary"):
             text = formatLang(self.env, value)
         else:

@@ -423,6 +423,8 @@ class ErpAssistantAgent(models.AbstractModel):
                          Built again on approval: a row that differs by then stops the action
         ``undo``         (optional) ``_undo_<name>(record, results)`` reversing it, only when that
                          really restores the business state
+        ``restores``     (optional, instead of ``undo``) the fields the action changes, when putting
+                         their old values back is all it takes to undo it
         ``dry_run``      False when running it reaches outside the database
         """
         return {}
@@ -550,6 +552,8 @@ class ErpAssistantAgent(models.AbstractModel):
             "currency": company.currency_id.name,
             "today": fields.Date.context_today(self).isoformat(),
             "language": self.env.user.lang,
+            "timezone": self.env.user.tz or "UTC",
+            "datetime_note": "Datetime fields are read and written in UTC. Convert from and to the user's timezone.",
         }
 
     @api.model
