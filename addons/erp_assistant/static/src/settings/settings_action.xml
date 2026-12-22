@@ -57,42 +57,63 @@
                             <div class="d-flex flex-column gap-3" role="tabpanel" t-key="tab.id">
                                 <div t-if="tab.id === 'claude_code'" class="o_erp_assistant_bridge">
                                     <p>
-                                        Answers with the Claude Code on your computer, on your own Claude plan, without an API key.
+                                        Answers with the Claude Code on this computer, on your own Claude plan, without an API key.
                                         <strong>Only you can chat</strong> while it is in use.
                                     </p>
-                                    <ol>
-                                        <li>
-                                            On the computer that runs this Odoo server, where Claude Code must be installed too,
-                                            <a href="/erp_assistant/static/bridge/claude_code_bridge.py" download="claude_code_bridge.py">download the bridge</a>.
-                                        </li>
-                                        <li>
-                                            Open a terminal in the folder you saved it to, run this, and leave the window open:
-                                            <div class="o_erp_assistant_bridge_command">
-                                                <code t-esc="bridgeCommand"/>
-                                                <button type="button" class="btn btn-sm btn-light" aria-label="Copy the command"
-                                                        t-on-click="copyBridgeCommand">
-                                                    <i class="fa fa-clipboard" aria-hidden="true"/>
-                                                </button>
-                                            </div>
-                                        </li>
-                                        <li>Paste the connection code it prints below, then save.</li>
-                                    </ol>
+                                    <div t-if="!state.bridge" class="text-muted">
+                                        <i class="fa fa-circle-o-notch fa-spin me-2" aria-hidden="true"/>Looking for Claude Code…
+                                    </div>
+                                    <t t-elif="state.bridge.state !== 'ready'">
+                                        <p class="mb-2">
+                                            <t t-if="state.bridge.state === 'outdated'">This Odoo has a newer bridge to Claude Code. Run this again to update it:</t>
+                                            <t t-elif="hasKey">The bridge to Claude Code isn't running. Run this again to start it:</t>
+                                            <t t-else="">Set up this computer once. Open a terminal and run:</t>
+                                        </p>
+                                        <div class="o_erp_assistant_bridge_command">
+                                            <code t-esc="bridgeCommand"/>
+                                            <button type="button" class="btn btn-sm btn-light" aria-label="Copy the command"
+                                                    t-on-click="copyBridgeCommand">
+                                                <i class="fa fa-clipboard" aria-hidden="true"/>
+                                            </button>
+                                        </div>
+                                        <div class="text-muted" role="status">
+                                            <i class="fa fa-circle-o-notch fa-spin me-2" aria-hidden="true"/>Waiting for it. This page continues by itself.
+                                        </div>
+                                        <div t-if="state.bridgeLooks > 30" class="form-text">
+                                            Did the command say Done? Then a firewall may keep this Odoo server from reaching port 8787 on <t t-esc="state.bridge.host"/>.
+                                        </div>
+                                        <div class="form-text">
+                                            It adds a small program that starts when you log in and passes your chats to Claude Code.
+                                            It needs Linux, on the computer that runs this Odoo server.
+                                        </div>
+                                    </t>
+                                    <div t-elif="state.bridge.connected" class="d-flex flex-wrap align-items-center gap-2">
+                                        <span class="me-auto"><i class="fa fa-check-circle text-success me-2" aria-hidden="true"/>Connected to your Claude Code.</span>
+                                        <button type="button" class="btn btn-secondary" t-on-click="connectClaudeCode">Connect again</button>
+                                        <button t-if="isCurrent(tab)" type="button" class="btn btn-primary" t-on-click="openChat">Start chatting</button>
+                                    </div>
+                                    <t t-else="">
+                                        <button type="button" class="btn btn-primary" t-on-click="connectClaudeCode">Connect with Claude Code</button>
+                                        <div class="form-text">
+                                            A page on your computer asks you to allow it, then brings you back. Use a browser on the
+                                            computer that runs this Odoo server.
+                                        </div>
+                                    </t>
                                     <div class="form-text">
                                         Claude Code only sees the chat and the assistant's tools. It can't read files or run
                                         commands on your computer, and your sign-in never leaves it.
                                     </div>
                                 </div>
-                                <div>
+                                <div t-if="!tab.personal">
                                     <label class="form-label fw-semibold" t-attf-for="o_erp_assistant_key_{{ tab.id }}">
-                                        <t t-if="tab.keyLabel" t-esc="tab.keyLabel"/>
-                                        <t t-else=""><t t-esc="tab.label"/> API key</t>
+                                        <t t-esc="tab.label"/> API key
                                     </label>
                                     <input type="password" autocomplete="off" class="form-control"
                                            t-attf-id="o_erp_assistant_key_{{ tab.id }}" t-model="state.form.keys[tab.id]"
                                            t-att-placeholder="hasKey ? '••••••••  Saved. Leave empty to keep it.' : ''"
                                            t-att-disabled="state.saving"/>
                                 </div>
-                                <div>
+                                <div t-if="!tab.personal or hasKey">
                                     <label class="form-label fw-semibold" t-attf-for="o_erp_assistant_model_{{ tab.id }}">
                                         Model <span t-if="!tab.modelRequired and !tab.models" class="fw-normal text-muted">(optional)</span>
                                     </label>
@@ -105,7 +126,7 @@
                                            t-attf-id="o_erp_assistant_model_{{ tab.id }}" t-model="state.form.models[tab.id]"
                                            t-att-placeholder="tab.modelPlaceholder" t-att-disabled="state.saving"/>
                                 </div>
-                                <div t-if="!isCurrent(tab)" class="form-text">
+                                <div t-if="!isCurrent(tab) and (!tab.personal or hasKey)" class="form-text">
                                     Saving switches the assistant to <t t-esc="tab.label"/>.
                                 </div>
                                 <div t-if="tab.connect">
