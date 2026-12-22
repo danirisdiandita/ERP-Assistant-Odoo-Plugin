@@ -1,5 +1,6 @@
 import json
 import logging
+from contextlib import closing
 
 from odoo import _, api, http
 from odoo.exceptions import UserError
@@ -26,21 +27,26 @@ def _line(event):
 
 
 def _stream(dbname, uid, context, conversation_id, text, files):
-    # Odoo closes the request's cursor before it sends the body, so the reply
-    # runs in its own transaction: committed at the end, rolled back on an
-    # error or when the browser disconnects mid-reply.
+    # Odoo closes the request's cursor before it sends the body, so the reply has
+    # its own, committed after each step (see erp.assistant.run). An error before the
+    # message is stored saves nothing.
+    saved = False
     with Registry(dbname).check_signaling().cursor() as cr:
         env = api.Environment(cr, uid, context)
         try:
-            for event in env["erp.assistant.conversation"]._chat_events(conversation_id, text, files):
-                yield _line(event)
+            events = env["erp.assistant.conversation"]._chat_events(conversation_id, text, files, commits=True)
+            # When the browser disconnects, closing hands the reply over while the cursor is open.
+            with closing(events):
+                for event in events:
+                    saved = saved or event["type"] == "session"
+                    yield _line(event)
         except UserError as e:
             cr.rollback()
-            yield _line({"type": "error", "message": e.args[0]})
+            yield _line({"type": "error", "message": e.args[0], "saved": saved})
         except Exception:
             cr.rollback()
             _logger.exception("ERP Assistant chat stream failed")
-            yield _line({"type": "error", "message": _("Something went wrong. Please try again.")})
+            yield _line({"type": "error", "message": _("Something went wrong. Please try again."), "saved": saved})
 
 
 class ErpAssistantChat(http.Controller):

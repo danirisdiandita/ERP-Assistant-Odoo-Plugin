@@ -16,9 +16,12 @@ connection and the tool registry.
     "data": [
         "security/erp_assistant_security.xml",
         "security/ir.model.access.csv",
+        "data/ir_cron.xml",
         "views/conversation_views.xml",
         "views/settings_action.xml",
         "views/res_config_settings_views.xml",
+        "views/usage_views.xml",
+        "views/audit_views.xml",
         "views/menus.xml",
     ],
     "assets": {

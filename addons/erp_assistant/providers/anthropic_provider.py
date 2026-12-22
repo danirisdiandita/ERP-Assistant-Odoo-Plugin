@@ -93,6 +93,25 @@ def replayable_content(content):
     return [b for b in content[:cut] if b.get("type") == "text"] + content[cut:]
 
 
+def token_usage(usage):
+    """The neutral counts of a Messages API ``usage`` object.
+
+    After a refusal fallback the top-level counts cover only the model that answered;
+    ``iterations`` lists every attempt.
+    """
+    attempts = usage.get("iterations") or [usage]
+
+    def total(name):
+        return sum(attempt.get(name) or 0 for attempt in attempts)
+
+    return {
+        "input": total("input_tokens"),
+        "output": total("output_tokens"),
+        "cache_read": total("cache_read_input_tokens"),
+        "cache_write": total("cache_creation_input_tokens"),
+    }
+
+
 class AnthropicProvider:
     name = "anthropic"
 
@@ -159,10 +178,14 @@ class AnthropicProvider:
         except anthropic.APIError as e:
             raise ProviderError(f"Anthropic API error: {e.message}") from e
 
-        raw = replayable_content(json.loads(response.to_json())["content"])
+        message = json.loads(response.to_json())
+        raw = replayable_content(message["content"])
         text = "\n".join(b["text"] for b in raw if b["type"] == "text").strip()
         calls = [ToolCall(b["id"], b["name"], b["input"]) for b in raw if b["type"] == "tool_use"]
         stop = {"tool_use": "tool_use", "max_tokens": "max_tokens", "refusal": "refusal"}.get(
             response.stop_reason, "end"
         )
-        return ProviderTurn(text=text, tool_calls=calls, stop=stop, raw=raw, model=response.model)
+        return ProviderTurn(
+            text=text, tool_calls=calls, stop=stop, raw=raw, model=response.model,
+            usage=token_usage(message["usage"]),
+        )

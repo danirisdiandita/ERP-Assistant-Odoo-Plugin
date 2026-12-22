@@ -66,6 +66,9 @@ class TestAct(AccountTestInvoicingCommon):
         return result
 
     def approve(self, action):
+        # As in the chat, where approving is a later request that reads the change back from the database.
+        self.env.flush_all()
+        self.env.invalidate_all()
         card = self.Action.decide_action(action.id, True)
         self.assertEqual(card["state"], "done", card["error"])
         return card
@@ -161,6 +164,13 @@ class TestAct(AccountTestInvoicingCommon):
         with self.assertRaisesRegex(UserError, "changed since"):
             self.Action.undo_action(action.id)
         self.assertEqual(self.partner_a.phone, "2")
+
+    def test_approval_refused_when_the_card_is_out_of_date(self):
+        action = self.post()
+        self.draft.invoice_line_ids.quantity = 7
+        card = self.Action.decide_action(action.id, True)
+        self.assertEqual((card["state"], self.draft.state), ("failed", "draft"))
+        self.assertIn("changed after it was proposed", card["error"])
 
     def test_only_the_owner_can_undo(self):
         action = self.propose("create_record", model="res.partner", values={"name": "Mine"})
