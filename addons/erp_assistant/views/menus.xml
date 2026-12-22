@@ -8,4 +8,6 @@
               parent="erp_assistant_menu_root" sequence="90" groups="base.group_system"/>
     <menuitem id="erp_assistant_menu_settings" name="Settings"
               parent="erp_assistant_menu_config" action="settings_page_action" sequence="10"/>
+    <menuitem id="erp_assistant_menu_usage" name="Usage"
+              parent="erp_assistant_menu_config" action="usage_action" sequence="20"/>
 </odoo>
