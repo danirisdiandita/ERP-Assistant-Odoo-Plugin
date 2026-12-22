@@ -181,12 +181,15 @@ class TestApproval(AccountTestInvoicingCommon):
             "summary": "Draft invoice for partner_a",
             "approve_label": "Create draft invoice",
         }
-        with fake_provider(self.env, [tool_turn("create_invoice", proposal), text_turn("Approve it below.")]):
+        turn = tool_turn("create_invoice", proposal)
+        turn.model = "test-model"
+        with fake_provider(self.env, [turn, text_turn("Approve it below.")]):
             self.conversation.send_chat_message(self.conversation.id, "Invoice partner_a")
         messages = self.conversation.get_chat_messages()
         pending = messages[-1]
         self.assertEqual((pending["role"], pending["action"]["state"]), ("action", "pending"))
         self.assertEqual(pending["action"]["approve_label"], "Create draft invoice")
+        self.assertEqual(self.Action.browse(pending["action"]["id"]).ai_model, "test-model")
 
         card = self.decide(self.Action.browse(pending["action"]["id"]), True)
         messages = self.conversation.get_chat_messages()

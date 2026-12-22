@@ -43,6 +43,7 @@
                             <field name="company_id" groups="base.group_multi_company"/>
                             <field name="create_date" string="Proposed on"/>
                             <field name="decided_at" string="Decided on"/>
+                            <field name="ai_model" invisible="not ai_model"/>
                         </group>
                         <group>
                             <field name="operation"/>

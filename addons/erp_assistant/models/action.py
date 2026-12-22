@@ -109,6 +109,7 @@ class ErpAssistantAction(models.Model):
     undo = fields.Json(readonly=True, help="What reversing the change needs; empty when it can't be undone.")
     error = fields.Text(readonly=True)
     decided_at = fields.Datetime(readonly=True)
+    ai_model = fields.Char("AI model", readonly=True, help="The model that proposed the change.")
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -161,6 +162,7 @@ class ErpAssistantAction(models.Model):
             "plan_id": plan.id,
             "plan_step": plan_step or 0,
             "summary": summary,
+            "ai_model": conversation.message_ids.filtered(lambda m: m.role == "assistant")[-1:].model,
             "approve_label": clean_line(approve_label if isinstance(approve_label, str) else "", LABEL_LIMIT),
             "cancel_label": clean_line(cancel_label if isinstance(cancel_label, str) else "", LABEL_LIMIT),
             "preview": preview,
