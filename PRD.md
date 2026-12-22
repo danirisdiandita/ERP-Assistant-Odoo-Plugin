@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Draft, waiting for decisions** in [section 11](#11-decisions-to-approve) |
+| Status | **Approved.** Decisions are in [section 11](#11-decisions). Release 1 (Act) is built. Next: release 2 (See) |
 | Date | 2026-12-22 |
 | Baseline | Odoo 17.0 Community |
 | Related | [AGENTS.md](AGENTS.md) (architecture, safety rules) · [DESIGNS.md](DESIGNS.md) (UI rules) |
@@ -232,57 +232,22 @@ Targets are proposals; confirm them once the evaluation suite gives a baseline.
 **Not planned:** replacing Odoo's normal screens, training our own model, giving legal
 or tax advice, automatic hiring decisions, or features that need Odoo Enterprise.
 
-## 11. Decisions to approve
+## 11. Decisions
 
-**★** marks the recommendation. Answer like `1A, 2A, 3B`, or "approve all ★".
+Answered on 2026-12-22. Where an answer differs from an earlier section, the answer wins.
 
-1. **How far may it go?**
-   - **A ★** Do real actions (confirm, post, send), with approval
-   - **B** Stay at drafts only
-2. **How do approvals work for multi-step jobs?**
-   - **A ★** Approve the plan once; risky steps (R3) ask again
-   - **B** Approve every step
-   - **C** Approve the plan once, including risky steps
-3. **Can anything run without approval?**
-   - **A ★** Only easily undone actions (R1), if an admin switches it on
-   - **B** Never
-   - **C** Also business commitments (R2), under an amount limit the admin sets
-4. **May it delete records?**
-   - **A ★** Only drafts it created itself, with approval; otherwise cancel or archive
-   - **B** Any record the user could delete, with approval
-   - **C** Never
-5. **May it configure Odoo** (fields, users, installing apps)?
-   - **A ★** Later, as a separate admin-only Builder module
-   - **B** Never
-   - **C** In release 1
-6. **Which apps come first?**
-   - **A ★** Sales, Accounting, Contacts and calendar
-   - **B** Purchase and Inventory first
-   - **C** CRM first
-7. **Where does the chat live?**
-   - **A ★** Full screen plus a side panel everywhere; as home screen if the user chooses
-   - **B** Home screen for everyone by default
-   - **C** Full screen only
-8. **What runs background work?**
-   - **A ★** Odoo's own scheduler, so there is nothing extra to install
-   - **B** The OCA `queue_job` module: stronger queueing, one more dependency
-9. **What may scheduled routines do alone?**
-   - **A ★** Read, report, and leave proposals in the approval inbox
-   - **B** Also run whatever decision 3 allows
-10. **How does it remember things?**
-    - **A ★** It suggests, the user confirms; everything can be viewed and deleted
-    - **B** It saves automatically; everything can be viewed and deleted
-    - **C** No memory, only admin playbooks
-11. **When do outside channels come?**
-    - **A ★** Discuss and email in release 4, WhatsApp and Telegram in release 5
-    - **B** WhatsApp or Telegram much earlier
-12. **How is it sold?**
-    - **A ★** Free LGPL core, paid skill modules
-    - **B** Everything free, paid support
-    - **C** Everything paid
-13. **Is the release order right?**
-    - **A ★** Act → See → Run → Know and cover → Everywhere
-    - **B** See first: the impressive demo before the deeper actions
-
-Once approved, the answers are recorded here, AGENTS.md safety rules are updated to
-match (mainly decisions 1–4), and release 1 is split into tasks.
+| # | Question | Decision |
+|---|---|---|
+| 1 | How far may it go? | Real actions (confirm, post, send), with approval |
+| 2 | Multi-step jobs | **Every step is approved.** The plan is a checklist, not a blanket approval |
+| 3 | Anything without approval? | **Never.** Risk classes only decide what the card warns about |
+| 4 | Deleting | Any record the user could delete, with approval |
+| 5 | Configuring Odoo | Yes, limited by the user's own rights, with approval. Comes with the Builder (E8) |
+| 6 | First apps | Sales, Accounting, Contacts and calendar, Purchase, Inventory and CRM, all in release 1 |
+| 7 | Where the chat lives | Full screen plus a side panel everywhere; home screen if the user chooses |
+| 8 | Background work | Odoo's own scheduler |
+| 9 | Scheduled routines | Read, report, and leave proposals in the approval inbox |
+| 10 | Memory | No separate memory (D2 is dropped): the saved sessions are the memory. Limit a session once it is too long for prompt caching to help |
+| 11 | Outside channels | On hold (F5, F6) |
+| 12 | Pricing | Everything free; users bring their own AI account |
+| 13 | Release order | Act, See, Run, Know and cover, Everywhere |

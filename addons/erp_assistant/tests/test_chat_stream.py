@@ -37,7 +37,7 @@ class TestChatStream(HttpCase):
     def test_errors_come_back_as_an_event_and_save_nothing(self):
         with fake_provider(self.env, []):
             events = self.post(text="   ")
-        self.assertEqual(events, [{"type": "error", "message": "Type a message first."}])
+        self.assertEqual(events, [{"type": "error", "message": "Type a message first.", "saved": False}])
         self.assertFalse(self.Conversation.search([("user_id", "=", self.user.id)]))
 
     def test_another_users_chat_is_refused(self):

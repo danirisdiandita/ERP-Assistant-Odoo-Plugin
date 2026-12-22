@@ -24,7 +24,7 @@ class TestConnection(TransactionCase):
 
     def test_unset_provider_is_not_connected(self):
         status = self.as_user.get_status()
-        self.assertEqual(status, {"connected": False, "can_use": False, "provider": False, "provider_label": False, "can_configure": False})
+        self.assertEqual(status, {"connected": False, "can_use": False, "paused": False, "provider": False, "provider_label": False, "can_configure": False})
 
     def test_provider_without_key_is_not_connected(self):
         self.params.set_param("erp_assistant.provider", "anthropic")
@@ -98,6 +98,8 @@ class TestConnection(TransactionCase):
             "model": "openai/gpt-5",
             "audience": {"mode": "everyone", "user_ids": []},
             "has_key": {"openrouter": True, "anthropic": False, "openai": True},
+            "limits": {"user_daily_tokens": 0, "company_monthly_tokens": 0},
+            "prices": {"input": 0.0, "output": 0.0},
         })
         self.assertNotIn(KEY[:6], repr(settings))
 
@@ -179,6 +181,26 @@ class TestConnection(TransactionCase):
         self.assertEqual(settings["audience"]["user_ids"], [self.user.id])
         self.as_admin.save_settings({"app_access": {}})
         self.assertEqual(self.as_admin.get_settings()["audience"]["user_ids"], [self.user.id])
+
+    def test_limits_and_prices_are_saved(self):
+        limits = {"user_daily_tokens": 50_000, "company_monthly_tokens": 2_000_000}
+        self.as_admin.save_settings({"limits": limits, "prices": {"input": 4, "output": 20.5}})
+        settings = self.as_admin.get_settings()
+        self.assertEqual(settings["limits"], limits)
+        self.assertEqual(settings["prices"], {"input": 4.0, "output": 20.5})
+        self.as_admin.save_settings({"limits": {**limits, "user_daily_tokens": 0}})
+        self.assertEqual(self.as_admin.get_settings()["limits"]["user_daily_tokens"], 0)
+
+    def test_bad_limits_and_prices_change_nothing(self):
+        for values in (
+            {"limits": {"user_daily_tokens": -1}}, {"limits": {"user_daily_tokens": "5"}},
+            {"limits": {"user_daily_tokens": True}}, {"limits": {"user_daily_tokens": 1.5}},
+            {"limits": {"provider": 1}}, {"limits": None},
+            {"prices": {"input": -0.1}}, {"prices": {"input": float("nan")}}, {"prices": {"output": float("inf")}},
+        ):
+            with self.subTest(values=values), self.assertRaises(UserError):
+                self.as_admin.save_settings({"audience": {"mode": "members", "user_ids": [self.user.id]}, **values})
+        self.assertEqual(self.as_admin.get_settings()["audience"]["mode"], "everyone")
 
     def test_settings_page_validates_everything_before_writing(self):
         with self.assertRaises(UserError):
