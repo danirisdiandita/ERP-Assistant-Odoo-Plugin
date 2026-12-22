@@ -274,7 +274,9 @@ class ErpAssistantAccess(models.AbstractModel):
             raise UserError(_("Unknown access level %s.", level))
         levels = self._app_levels()
         if ACCESS_LEVELS.index(levels.get(module, "off")) < ACCESS_LEVELS.index(level):
-            self.save_app_access({**levels, module: level})
+            # An app without models of its own can be stored but not saved again.
+            kept = {app: kept for app, kept in levels.items() if self._app_models(app)}
+            self.save_app_access({**kept, module: level})
         allowed = self._app_levels().get(module, "off")
         if conversation_id:
             conversation = self.env["erp.assistant.conversation"].browse(

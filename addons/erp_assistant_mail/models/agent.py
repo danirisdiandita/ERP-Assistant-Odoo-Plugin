@@ -143,7 +143,7 @@ class ErpAssistantAgent(models.AbstractModel):
     @api.model
     def _mail_text_rows(self, label, text):
         """The whole text as preview rows, which hold one short line each."""
-        lines = [part for line in text.splitlines() for part in textwrap.wrap(line, PREVIEW_LIMIT)]
+        lines = [part for line in text.splitlines() for part in textwrap.wrap(line, PREVIEW_LIMIT) or [""]]
         return [(label if index == 0 else "", line) for index, line in enumerate(lines)]
 
     # --------------------------------------------------------------- messages

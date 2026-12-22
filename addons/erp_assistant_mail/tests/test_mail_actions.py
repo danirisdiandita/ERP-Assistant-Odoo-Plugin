@@ -50,7 +50,8 @@ class TestMailActions(ActionCase, MockEmail, TransactionCase):
         self.assertFalse(self.partner.message_ids.filtered("subject"))
         rows = self.rows(action)
         self.assertEqual(rows[2:4], [("To", '"Customer" <customer@example.com>'), ("Subject", "Your order")])
-        shown = " ".join(value for _label, value in rows[4:])
+        shown = " ".join(value for _label, value in rows[4:] if value)
+        self.assertIn(("", ""), rows[4:], "blank lines stay visible")
         self.assertEqual(shown, " ".join(f"{HOSTILE}\n{long_line}".split()))
         self.assertEqual(action.risk, "external")
         with self.mock_mail_gateway():

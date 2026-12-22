@@ -96,6 +96,10 @@ class TestAppAccess(AccountTestInvoicingCommon):
         self.assertEqual(self.env["erp.assistant.access"].allow_app("account", "read"), "draft")
         self.assertIn("create_record", self.tool_names())
 
+    def test_allowing_an_app_keeps_working_with_a_stored_app_it_does_not_list(self):
+        self.env["ir.config_parameter"].set_param("erp_assistant.app_access", '{"contacts": "read", "account": "read"}')
+        self.assertEqual(self.env["erp.assistant.access"].allow_app("account", "act"), "act")
+
     def test_requesting_an_allowed_app_shows_no_card(self):
         self.set_access("draft")
         self.assertEqual(self.run_tool("request_app_access", app="account", level="read", reason="x")["status"],

@@ -41,16 +41,21 @@ files() { compose exec -T odoo sh -c "cd /var/lib/odoo/filestore && $1"; }
 odoo() { compose run --rm -T -v "$root:/mnt/repo" odoo odoo "$@"; }
 
 if [[ -n ${REBUILD_TEMPLATE:-} || -z $(sql "select 1 from pg_database where datname = '$template'") ]]; then
+    sql "update pg_database set datistemplate = false where datname = '$template'"
     sql "drop database if exists $template"
     # Without the assistant's modules, so every run also proves they install from nothing.
     odoo -d "$template" -i "$apps" --stop-after-init --no-http >"$log" 2>&1 ||
         { tail -40 "$log"; exit 1; }
 fi
 
+# Odoo servers don't list, or offer at login, a database marked as a template.
+sql "update pg_database set datistemplate = true where datname = '$template' and not datistemplate"
 all=$(cd "$root/addons" && ls -d erp_assistant* | paste -sd,)
 tested=${*:-${all//,/ }}
 tags=$(printf ',/%s' $tested)
 trap 'sql "drop database if exists $db with (force)"; files "rm -rf ./$db"; rm -f "$log"' EXIT
+# PostgreSQL can't copy a database someone is connected to, such as a server that listed it.
+sql "select pg_terminate_backend(pid) from pg_stat_activity where datname = '$template'" >/dev/null
 sql "create database $db template $template"
 files "cp -r ./$template ./$db"
 status=0

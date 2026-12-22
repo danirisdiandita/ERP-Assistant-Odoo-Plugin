@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Approved.** Decisions are in [section 11](#11-decisions). Release 1 is in progress |
+| Status | **Approved.** Decisions are in [section 11](#11-decisions). Release 1 (Act) is built. Next: release 2 (See) |
 | Date | 2026-12-22 |
 | Baseline | Odoo 17.0 Community |
 | Related | [AGENTS.md](AGENTS.md) (architecture, safety rules) · [DESIGNS.md](DESIGNS.md) (UI rules) |
