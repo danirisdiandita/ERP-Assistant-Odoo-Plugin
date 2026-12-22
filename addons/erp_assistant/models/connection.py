@@ -171,9 +171,17 @@ class ErpAssistantConnection(models.AbstractModel):
 
     @api.model
     def get_claude_code_setup(self):
-        """What the settings page needs to get the bridge running (see ``find_bridge``)."""
+        """What the settings page needs to get the bridge running (see ``find_bridge``), and
+        whether this user's connection to it works."""
         self._check_admin()
-        return {"state": find_bridge()[0], "host": bridge_host()}
+        state = find_bridge()
+        connected = state != "missing" and self._claude_code_user_id() == self.env.uid
+        if connected:
+            try:
+                check_connection(self.env["ir.config_parameter"].sudo().get_param("erp_assistant.claude_code_api_key"))
+            except ProviderError:
+                connected = False
+        return {"state": state, "host": bridge_host(), "connected": connected}
 
     def _connect_claude_code(self, code, verifier):
         """Finish what controllers/claude_code.py started, once the user allowed it."""

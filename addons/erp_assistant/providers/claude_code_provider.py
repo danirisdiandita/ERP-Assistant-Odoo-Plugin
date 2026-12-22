@@ -1,7 +1,9 @@
 import hashlib
+import hmac
 import json
 import os
 import re
+import secrets
 import socket
 import struct
 from pathlib import Path
@@ -16,7 +18,9 @@ TIMEOUT_SECONDS = 30
 CONNECTION_CODE = re.compile(r"(http://[A-Za-z0-9.-]+:\d{1,5})/([A-Za-z0-9_-]{32,})")
 BRIDGE_FILE = Path(__file__).parent.parent / "static/bridge/claude_code_bridge.py"
 BRIDGE_PORT = 8787
+PAGE_PORT = 8788
 UNREACHABLE = "Claude Code can't be reached. See Settings > AI provider > Claude Code to start the bridge."
+REFUSED = "The bridge no longer accepts this connection. Connect it again in Settings > AI provider."
 TRANSCRIPT_NOTE = """
 
 # How this chat reaches you
@@ -51,12 +55,22 @@ def transcript(history):
 
 def _request(method, url, path, token="", **kwargs):
     """Call the bridge. The token goes in a header, and errors leave out their cause, so that
-    neither reaches a log or a traceback."""
+    neither reaches a log or a traceback. While the bridge is down any program could listen in
+    its place, so before anything is sent under a token, it must prove that it knows the token."""
+    if token:
+        nonce = secrets.token_urlsafe(32)
+        expected = hmac.new(token.encode(), nonce.encode(), "sha256").hexdigest()
+        try:
+            proof = str(_request("GET", url, f"/proof/{nonce}", timeout=10).json()["proof"])
+        except (ValueError, KeyError, TypeError):
+            proof = ""
+        if not hmac.compare_digest(proof.encode(), expected.encode()):
+            raise ProviderError(REFUSED)
     with requests.Session() as session:
         session.trust_env = False  # The bridge is near: a proxy has no business with the chat.
         try:
-            return session.request(
-                method, url + path, headers={"Authorization": f"Bearer {token}"}, allow_redirects=False, **kwargs)
+            headers = {"Authorization": f"Bearer {token}"} if token else {}
+            return session.request(method, url + path, headers=headers, allow_redirects=False, **kwargs)
         except requests.RequestException:
             raise ProviderError(UNREACHABLE) from None
 
@@ -68,7 +82,7 @@ def check_connection(code):
     url, token = CONNECTION_CODE.fullmatch(code).groups()
     response = _request("GET", url, "/status", token, timeout=20)
     if response.status_code != 200:
-        raise ProviderError("The bridge no longer accepts this connection. Connect it again.")
+        raise ProviderError(REFUSED)
     try:
         signed_in = response.json()["signed_in"]
     except (ValueError, KeyError, TypeError):
@@ -106,15 +120,14 @@ def bridge_url():
 
 
 def find_bridge():
-    """``(state, page_port)`` of the bridge on this computer. The state is "missing", "outdated"
-    (it runs, but isn't the one this module offers) or "ready"."""
+    """The state of the bridge on this computer: "missing", "outdated" (it runs, but isn't the
+    one this module offers) or "ready"."""
     try:
-        hello = _request("GET", bridge_url(), "/hello", timeout=3).json()
-        digest, page_port = hello["digest"], int(hello["page_port"])
+        digest = _request("GET", bridge_url(), "/hello", timeout=3).json()["digest"]
     except (ProviderError, ValueError, KeyError, TypeError):
-        return "missing", None
+        return "missing"
     current = hashlib.sha256(BRIDGE_FILE.read_bytes()).hexdigest()
-    return ("ready" if digest == current else "outdated"), page_port
+    return "ready" if digest == current else "outdated"
 
 
 def trade_code(code, verifier):
@@ -150,7 +163,7 @@ class ClaudeCodeProvider:
         try:
             with _request("POST", self.url, "/turn", self.token, json=body, stream=True, timeout=TIMEOUT_SECONDS) as response:
                 if response.status_code != 200:
-                    raise ProviderError("The Claude Code bridge refused the request. Connect it again in Settings.")
+                    raise ProviderError(REFUSED)
                 for event in _lines(response):
                     if event.get("error"):
                         raise ProviderError(event["error"])

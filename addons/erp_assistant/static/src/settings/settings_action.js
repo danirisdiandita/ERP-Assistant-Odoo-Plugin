@@ -165,8 +165,9 @@ export class SettingsAction extends Component {
             paused: false,
             apps: [],
             form: null,
-            // {state, host} of the bridge to Claude Code, once its tab asked.
+            // {state, host, connected} of the bridge to Claude Code, once its tab asked.
             bridge: null,
+            bridgeLooks: 0,
             saving: false,
             error: "",
         });
@@ -238,6 +239,13 @@ export class SettingsAction extends Component {
         };
         this.state.error = "";
         this.saved = this.serialize(this.parts());
+        this.savedForm = this.typed();
+    }
+
+    /** Everything typed on the page, on any tab. */
+    typed() {
+        const { tabId, ...typed } = this.state.form;
+        return JSON.stringify(typed);
     }
 
     get section() {
@@ -437,13 +445,18 @@ export class SettingsAction extends Component {
         const look = async () => {
             try {
                 const bridge = await this.orm.silent.call("erp.assistant.connection", "get_claude_code_setup", []);
-                if (!stopped) {
-                    this.state.bridge = bridge;
+                if (stopped) {
+                    return;
                 }
-            } finally {
-                if (!stopped && this.state.bridge?.state !== "ready") {
-                    timer = browser.setTimeout(look, 2000);
+                this.state.bridge = bridge;
+                this.state.bridgeLooks++;
+            } catch (error) {
+                if (error instanceof RPCError) {
+                    throw error; // Signed out, say. Looking again would only repeat it.
                 }
+            }
+            if (!stopped && this.state.bridge?.state !== "ready") {
+                timer = browser.setTimeout(look, 2000);
             }
         };
         look();
@@ -455,14 +468,25 @@ export class SettingsAction extends Component {
 
     /** Leaves for the bridge's page, which asks the user and comes back here. */
     connectClaudeCode() {
-        const { connection, ...others } = this.changes();
-        const leave = () => browser.location.assign("/erp_assistant/claude_code/connect");
-        if (!Object.keys(others).length) {
+        const leave = () => {
+            const form = document.createElement("form");
+            form.method = "post";
+            form.action = "/erp_assistant/claude_code/connect";
+            const token = Object.assign(document.createElement("input"), {
+                type: "hidden",
+                name: "csrf_token",
+                value: odoo.csrf_token,
+            });
+            form.append(token);
+            document.body.append(form);
+            form.submit();
+        };
+        if (this.typed() === this.savedForm) {
             return leave();
         }
         this.dialog.add(ConfirmationDialog, {
-            title: _t("Discard your other changes?"),
-            body: _t("Connecting leaves this page. Your unsaved changes to other settings will be lost."),
+            title: _t("Discard your changes?"),
+            body: _t("Connecting leaves this page. What you changed here and didn't save will be lost."),
             confirmLabel: _t("Discard and connect"),
             confirm: leave,
             cancel: () => {},

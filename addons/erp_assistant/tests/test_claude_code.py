@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import requests
 
+from odoo import http
 from odoo.exceptions import UserError
 from odoo.modules.module import get_module_path
 from odoo.tests import HttpCase, TransactionCase, new_test_user, tagged
@@ -78,6 +79,17 @@ def reply(*blocks, stop="end_turn"):
         items.append({"type": "content_block_stop", "index": index})
     items += [{"type": "message_delta", "delta": {"stop_reason": stop}, "usage": {"output_tokens": 5}}, {"type": "message_stop"}]
     return events(*items)
+
+
+class From(requests.adapters.HTTPAdapter):
+    """Connects from another address of this computer."""
+
+    def __init__(self, address):
+        self.address = address
+        super().__init__()
+
+    def init_poolmanager(self, *args, **kwargs):
+        super().init_poolmanager(*args, source_address=(self.address, 0), **kwargs)
 
 
 class BridgeCase:
@@ -235,6 +247,29 @@ class TestClaudeCode(BridgeCase, TransactionCase):
             self.Connection.save_api_key("claude_code", self.code)
         self.assertNotEqual(self.params.get_param("erp_assistant.provider"), "claude_code")
 
+    def test_a_program_in_the_bridges_place_gets_nothing(self):
+        seen = []
+
+        class Impostor(self.bridge.Handler):
+            def do_GET(handler):
+                seen.append((handler.path, handler.headers.get("Authorization")))
+                handler.answer({"proof": "a" * 64, "signed_in": True})
+
+            do_POST = do_GET
+
+        self.server.RequestHandlerClass = Impostor
+        with self.assertRaisesRegex(ProviderError, "no longer accepts"):
+            self.ask([{"role": "user", "content": "a secret"}])
+        with self.assertRaises(UserError):
+            self.Connection.save_api_key("claude_code", self.code)
+        self.assertEqual([(path[:7], token) for path, token in seen], [("/proof/", None)] * 2)
+
+    def test_websites_cannot_call_the_bridge(self):
+        base = self.code.rsplit("/", 1)[0]
+        for headers in ({"Host": "evil.example"}, {"Origin": "http://evil.example"}):
+            self.assertEqual(requests.get(f"{base}/hello", headers=headers, timeout=10).status_code, 404)
+            self.assertEqual(requests.post(f"{base}/connect", json={}, headers=headers, timeout=10).status_code, 404)
+
     def test_the_code_stays_out_of_tracebacks(self):
         self.Connection.save_api_key("claude_code", self.code)
         self.server.shutdown()
@@ -330,7 +365,8 @@ class TestConnectClaudeCode(BridgeCase, HttpCase):
         threading.Thread(target=self.page.serve_forever, daemon=True).start()
         self.addCleanup(self.page.server_close)
         self.addCleanup(self.page.shutdown)
-        self.start_patches(bridge_host=lambda: "127.0.0.1", BRIDGE_PORT=self.server.server_port)
+        self.start_patches(bridge_host=lambda: "127.0.0.1", BRIDGE_PORT=self.server.server_port,
+                           PAGE_PORT=self.page.server_port)
         self.base = f"http://127.0.0.1:{self.page.server_port}"
 
     def start_patches(self, **values):
@@ -339,9 +375,13 @@ class TestConnectClaudeCode(BridgeCase, HttpCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
+    def post_connect(self):
+        return self.url_open("/erp_assistant/claude_code/connect", allow_redirects=False,
+                             data={"csrf_token": http.Request.csrf_token(self)})
+
     def click_connect(self):
         """The address of the bridge's page that Odoo sends the browser to."""
-        response = self.url_open("/erp_assistant/claude_code/connect", allow_redirects=False)
+        response = self.post_connect()
         self.assertEqual(response.status_code, 303)
         return response.headers["Location"]
 
@@ -396,15 +436,17 @@ class TestConnectClaudeCode(BridgeCase, HttpCase):
     def test_only_administrators_can_connect(self):
         new_test_user(self.env, login="claude_code_user", groups="base.group_user")
         self.authenticate("claude_code_user", "claude_code_user")
-        self.assertEqual(self.url_open("/erp_assistant/claude_code/connect", allow_redirects=False).status_code, 403)
+        self.assertEqual(self.post_connect().status_code, 403)
 
     def test_the_page_answers_only_this_computers_user(self):
         self.authenticate("admin", "admin")
         page_url = self.click_connect()
         self.assertEqual(requests.get(page_url, headers={"Host": "evil.example"}, timeout=10).status_code, 400)
-        other = patch.object(self.bridge.os, "getuid", lambda: 12345)
-        with other:
+        with patch.object(self.bridge.os, "getuid", lambda: 12345):
             self.assertEqual(requests.get(page_url, timeout=10).status_code, 400)
+        with requests.Session() as session:
+            session.mount("http://", From("127.0.0.2"))
+            self.assertEqual(session.get(page_url, timeout=10).status_code, 400)
         for url in (page_url.replace("callback", "other"), page_url.replace("return=http", "return=javascript"),
                     page_url.replace("%2Ferp_assistant", "%40evil.example%2Ferp_assistant")):
             self.assertNotEqual(url, page_url)
@@ -414,7 +456,12 @@ class TestConnectClaudeCode(BridgeCase, HttpCase):
         self.assertIn("frame-ancestors 'none'", requests.get(page_url, timeout=10).headers["Content-Security-Policy"])
 
     def test_setup_tells_what_is_missing(self):
-        self.assertEqual(self.Connection.get_claude_code_setup()["state"], "ready")
+        setup = self.Connection.get_claude_code_setup()
+        self.assertEqual((setup["state"], setup["connected"]), ("ready", False))
+        self.Connection.save_api_key("claude_code", self.code)
+        self.assertTrue(self.Connection.get_claude_code_setup()["connected"])
+        self.server.token = "y" * 40
+        self.assertFalse(self.Connection.get_claude_code_setup()["connected"], "reinstalled with another token")
         self.bridge.DIGEST = "older"
         self.assertEqual(self.Connection.get_claude_code_setup()["state"], "outdated")
         self.start_patches(BRIDGE_PORT=1)

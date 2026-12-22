@@ -79,12 +79,15 @@
                                         <div class="text-muted" role="status">
                                             <i class="fa fa-circle-o-notch fa-spin me-2" aria-hidden="true"/>Waiting for it. This page continues by itself.
                                         </div>
+                                        <div t-if="state.bridgeLooks > 30" class="form-text">
+                                            Did the command say Done? Then a firewall may keep this Odoo server from reaching port 8787 on <t t-esc="state.bridge.host"/>.
+                                        </div>
                                         <div class="form-text">
                                             It adds a small program that starts when you log in and passes your chats to Claude Code.
                                             It needs Linux, on the computer that runs this Odoo server.
                                         </div>
                                     </t>
-                                    <div t-elif="hasKey" class="d-flex flex-wrap align-items-center gap-2">
+                                    <div t-elif="state.bridge.connected" class="d-flex flex-wrap align-items-center gap-2">
                                         <span class="me-auto"><i class="fa fa-check-circle text-success me-2" aria-hidden="true"/>Connected to your Claude Code.</span>
                                         <button type="button" class="btn btn-secondary" t-on-click="connectClaudeCode">Connect again</button>
                                         <button t-if="isCurrent(tab)" type="button" class="btn btn-primary" t-on-click="openChat">Start chatting</button>
@@ -92,7 +95,8 @@
                                     <t t-else="">
                                         <button type="button" class="btn btn-primary" t-on-click="connectClaudeCode">Connect with Claude Code</button>
                                         <div class="form-text">
-                                            A page on your computer asks you to allow it, then brings you back.
+                                            A page on your computer asks you to allow it, then brings you back. Use a browser on the
+                                            computer that runs this Odoo server.
                                         </div>
                                     </t>
                                     <div class="form-text">

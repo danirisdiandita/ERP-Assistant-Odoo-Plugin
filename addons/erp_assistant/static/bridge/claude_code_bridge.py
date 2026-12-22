@@ -340,6 +340,9 @@ class PageHandler(BaseHTTPRequestHandler):
         address: a website can point its own name here to read and submit the page."""
         if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
             return False
+        # Someone else could use the browser's port at another loopback address.
+        if self.client_address[0] != "127.0.0.1":
+            return False
         return peer_uid(self.client_address[1], self.server.server_port) == os.getuid()
 
     def answer(self, status, body, origin=""):
@@ -413,7 +416,7 @@ def peer_uid(client_port, server_port):
 
 
 class Handler(BaseHTTPRequestHandler):
-    """What Odoo calls. All but /hello and /connect need the token."""
+    """What Odoo calls. /turn and /status need the token."""
 
     server_version = "ErpAssistantBridge"
     sys_version = ""
@@ -430,9 +433,23 @@ class Handler(BaseHTTPRequestHandler):
         self.send_error(404)
         return False
 
+    def is_odoo(self):
+        """Browsers have no business here: a website can point its own name at this address."""
+        host, port = self.server.server_address
+        if self.headers.get("Host") == f"{host}:{port}" and self.headers.get("Origin") is None:
+            return True
+        self.send_error(404)
+        return False
+
     def do_GET(self):
+        if not self.is_odoo():
+            return
+        proof = re.fullmatch(r"/proof/([\w-]{32,64})", self.path, re.ASCII)
         if self.path == "/hello":
-            self.answer({"digest": DIGEST, "page_port": self.server.page_port})
+            self.answer({"digest": DIGEST})
+        elif proof:
+            # Odoo checks this before it sends the token or a chat to whatever listens here.
+            self.answer({"proof": hmac.new(self.server.token.encode(), proof[1].encode(), "sha256").hexdigest()})
         elif self.allowed("/status"):
             self.answer(sign_in_status(self.server.claude))
 
@@ -455,6 +472,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(403)
 
     def do_POST(self):
+        if not self.is_odoo():
+            return
         connecting = self.path == "/connect"
         if not connecting and not self.allowed("/turn"):
             return
@@ -524,9 +543,9 @@ class Handler(BaseHTTPRequestHandler):
             self.server.turns.remove(processes)
 
 
-def sign_in_status(claude):
+def sign_in_status(claude, env=None):
     try:
-        done = subprocess.run([claude, "auth", "status"], capture_output=True, encoding="utf-8", timeout=15)
+        done = subprocess.run([claude, "auth", "status"], env=env, capture_output=True, encoding="utf-8", timeout=15)
         return {"signed_in": bool(json.loads(done.stdout).get("loggedIn"))}
     except (OSError, ValueError, AttributeError, subprocess.TimeoutExpired):
         return {"signed_in": False}
@@ -540,7 +559,6 @@ def new_server(address, claude, token):
     server.marker = 0
     server.turns = []  # For each turn under way, the processes it started.
     server.codes = OneTime(60)  # The challenge that the trade for the token must answer.
-    server.page_port = None
     return server
 
 
@@ -548,7 +566,6 @@ def new_page_server(address, api):
     server = ThreadingHTTPServer(address, PageHandler)
     server.daemon_threads = True
     server.api, server.forms = api, OneTime(600)
-    api.page_port = server.server_port
     return server
 
 
@@ -582,15 +599,21 @@ def load_token():
     return token
 
 
+def service_environment():
+    """What the service needs from the terminal's environment, which it doesn't get: where Claude
+    Code and its settings are, and the way to the internet."""
+    names = ["PATH", "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"]
+    for name in ("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"):
+        names += [name, name.lower()]
+    return {name: os.environ[name] for name in names if os.environ.get(name)}
+
+
 def unit_text(host):
-    """The systemd unit. A service doesn't get the terminal's environment, so what finds Claude
-    Code and its settings is written down."""
     def quote(value):
         return '"' + str(value).replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%") + '"'
 
     command = " ".join(quote(part).replace("$", "$$") for part in (sys.executable, INSTALLED_FILE, "--host", host))
-    names = ("PATH", "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME")
-    environment = "\n".join(f"Environment={quote(f'{name}={os.environ[name]}')}" for name in names if os.environ.get(name))
+    environment = "\n".join(f"Environment={quote(f'{name}={value}')}" for name, value in service_environment().items())
     # Docker may create the address to listen on only after login, so it keeps trying.
     return f"""[Unit]
 Description=ERP Assistant bridge to Claude Code
@@ -628,15 +651,21 @@ def is_running(host):
 
 
 def install(host, claude):
-    if not sign_in_status(claude)["signed_in"]:
+    environment = {**service_environment(), "HOME": str(Path.home())}
+    if not sign_in_status(claude, environment)["signed_in"]:
         sys.exit("Claude Code isn't signed in. Run `claude`, sign in, then run this again.")
     if not systemctl("show-environment"):
         sys.exit(f"This computer has no systemd to start the bridge. Run it in a terminal instead:\n\n"
                  f"    python3 {shlex.quote(os.path.abspath(__file__))} --host {host}\n")
+    systemctl("stop", UNIT_FILE.name)
+    if is_running(host):
+        sys.exit("The bridge already runs in a terminal. Stop it there with Ctrl+C, then run this again.")
     INSTALLED_FILE.parent.mkdir(parents=True, exist_ok=True)
     if Path(__file__).resolve() != INSTALLED_FILE.resolve():
         shutil.copyfile(__file__, INSTALLED_FILE)
     UNIT_FILE.parent.mkdir(parents=True, exist_ok=True)
+    UNIT_FILE.touch(mode=0o600)  # A proxy address can hold a password.
+    UNIT_FILE.chmod(0o600)
     UNIT_FILE.write_text(unit_text(host), encoding="utf-8")
     if not (systemctl("daemon-reload") and systemctl("enable", UNIT_FILE.name) and systemctl("restart", UNIT_FILE.name)):
         sys.exit(f"The bridge could not start. See: systemctl --user status {UNIT_FILE.name}")
