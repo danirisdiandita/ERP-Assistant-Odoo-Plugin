@@ -4,7 +4,9 @@ from unittest.mock import patch
 from odoo.addons.erp_assistant.models.action import CONVERSATION_KEY
 from odoo.addons.erp_assistant.providers import ProviderTurn, ToolCall
 
-WRITE_TOOLS = frozenset({"create_draft", "update_draft", "create_partner", "create_invoice"})
+WRITE_TOOLS = frozenset({
+    "create_record", "update_record", "delete_record", "run_action", "undo_change", "create_partner", "create_invoice",
+})
 
 
 class FakeProvider:

@@ -35,6 +35,8 @@ class ProviderTurn:
     # provider (Claude needs its thinking blocks back as they were sent).
     raw: object = None
     model: str = ""
+    # {"input", "output", "cache_read", "cache_write"} token counts, when the provider reports them.
+    usage: dict = field(default_factory=dict)
 
 
 def finish(stream):

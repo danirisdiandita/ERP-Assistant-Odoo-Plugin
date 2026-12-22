@@ -78,7 +78,7 @@ class TestProviders(BaseCase):
         content = [
             {"type": "thinking", "thinking": "", "signature": "a"},
             {"type": "text", "text": "Partial"},
-            {"type": "tool_use", "id": "t1", "name": "create_draft", "input": {}},
+            {"type": "tool_use", "id": "t1", "name": "create_record", "input": {}},
             {"type": "fallback", "model": "claude-opus-4-8"},
             {"type": "thinking", "thinking": "", "signature": "b"},
             {"type": "text", "text": "Answer"},

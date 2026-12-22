@@ -8,7 +8,8 @@ from odoo.exceptions import AccessError, UserError
 from odoo.modules.module import get_manifest
 from odoo.tools import html2plaintext, plaintext2html
 
-ACCESS_LEVELS = ["off", "read", "draft"]
+# "act" adds the declared business actions, deleting, and editing records past draft.
+ACCESS_LEVELS = ["off", "read", "draft", "act"]
 DRAFT_STATES = frozenset({"draft", "new"})
 APP_ACCESS_PARAM = "erp_assistant.app_access"
 ACCESS_NOTE = "[App access] The user allowed the app {app} at level {level}. Continue the task."
@@ -269,7 +270,7 @@ class ErpAssistantAccess(models.AbstractModel):
         With ``conversation_id`` the chat gets a note of it, so the assistant can continue.
         """
         self._check_admin()
-        if level not in ("read", "draft"):
+        if level not in ACCESS_LEVELS[1:]:
             raise UserError(_("Unknown access level %s.", level))
         levels = self._app_levels()
         if ACCESS_LEVELS.index(levels.get(module, "off")) < ACCESS_LEVELS.index(level):
@@ -382,6 +383,8 @@ class ErpAssistantAccess(models.AbstractModel):
         apps = self._model_apps(model) if isinstance(model, str) and self._is_open(model) else []
         if allowed == "read":
             message = _("The assistant may only read %(model)s, not create or edit drafts.", model=model)
+        elif allowed == "draft":
+            message = _("The assistant may only draft %(model)s, not act on it.", model=model)
         else:
             message = _("The assistant may not use %(model)s.", model=model)
         if apps:
@@ -394,14 +397,21 @@ class ErpAssistantAccess(models.AbstractModel):
         raise UserError(message)
 
     @api.model
+    def _can_act(self, model):
+        return self._allowed_models().get(model) == "act"
+
+    @api.model
     def _check_creatable(self, model):
-        """Raise unless the assistant may create ``model`` records and they start as drafts.
+        """Raise unless the assistant may create ``model`` records and they start as drafts,
+        or its app allows actions.
 
         A related state (an order line's, a payment's) follows its parent, which must
         be a draft: ``_apply`` refuses a created record that is not one.
         """
         records = self._check(model, "draft")
         state = records._fields.get("state")
+        if self._can_act(model):
+            return records
         if state and not state.related and records.default_get(["state"]).get("state") not in DRAFT_STATES:
             raise UserError(
                 _("%s records do not start as drafts, so the assistant cannot create them.", model)
@@ -417,7 +427,7 @@ class ErpAssistantAccess(models.AbstractModel):
             f.type == "one2many" and f.comodel_name == model and f.inverse_name == name
             for f in parent_model._fields.values()
         )
-        if is_line_of and "state" in parent_model._fields:
+        if is_line_of and "state" in parent_model._fields and not self._can_act(field.comodel_name):
             parent = parent_model.browse(record_id)
             if parent.state not in DRAFT_STATES:
                 raise UserError(

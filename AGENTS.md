@@ -16,6 +16,8 @@ for **ERP Assistant**, an AI chat assistant that acts inside Odoo.
 ```
 .
 ├── AGENTS.md / CLAUDE.md      # this guide (CLAUDE.md imports it)
+├── PRD.md                     # product plan and decisions
+├── scripts/test.sh            # tests in throwaway databases, safe in parallel
 ├── DESIGNS.md                 # UI rules: Odoo dialogs, never browser popups
 ├── Dockerfile                 # odoo:17 + requirements.txt
 ├── requirements.txt           # Python deps the modules need (anthropic, openai)
@@ -43,9 +45,9 @@ docker compose build odoo                  # after changing requirements.txt
 docker compose exec odoo odoo -d dev -u erp_assistant,erp_assistant_account --stop-after-init --no-http
 docker compose restart odoo
 
-# Run tests (always before committing)
-docker compose run --rm odoo odoo -d dev -u erp_assistant,erp_assistant_account \
-  --test-enable --test-tags /erp_assistant,/erp_assistant_account --stop-after-init
+# Run tests (always before committing). Uses throwaway databases, never `dev`.
+scripts/test.sh                            # every module, side by side
+scripts/test.sh erp_assistant_account      # one module
 
 docker compose exec odoo odoo shell -d dev --no-http    # Python shell with `env`
 ```
@@ -234,7 +236,7 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
   for users who can't, and `_chat_events` refuses them with `AccessError`. Only
   internal users can be listed.
 - **App access** (`models/access.py`, `erp.assistant.access`): one place for what the
-  assistant may touch. Admins set each installed app to `off`, `read` or `draft` on the
+  assistant may touch. Admins set each installed app to `off`, `read`, `draft` or `act` on the
   settings page, where each row links to the app's own top menu, when it has one; stored as JSON in the
   `erp_assistant.app_access` system parameter. An app owns the models first defined by
   itself and the non-application modules it depends on (minus `INFRA_MODULES`).
@@ -244,11 +246,26 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
   Domains, orders and write values from the model are parsed there (`_clean_domain`,
   `_clean_values`) and tool output is cleaned (`_read_records`, `clean_text`).
 - **Generic tools** (core): `describe_model`, `search_records`, `count_records`,
-  `group_records` (read) and `create_draft`, `update_draft` (draft). Drafts are records
-  whose `state` is in `DRAFT_STATES`; stateless models can be created, not edited.
+  `group_records` (read), `create_record`, `update_record`, `propose_plan`, `list_changes`,
+  `undo_change` (draft) and `run_action`, `delete_record` (act). At `draft` only records whose
+  `state` is in `DRAFT_STATES` can be edited, and stateless models can be created, not edited.
+  At `act` any record can, but never its `state`: that takes a catalogue action.
   Writes run with mail tracking and notifications off.
-- **Approval** (`models/action.py`, `erp.assistant.action`): every write tool
-  (`create_draft`, `update_draft`, `create_invoice`, `create_partner`) checks and
+- **Action catalogue** (`_get_actions()` on `erp.assistant.agent`, documented there): the
+  business actions `run_action` offers. Skill modules declare each one with its model, allowed
+  states, parameters, risk, preview and undo. The model can run nothing else.
+- **Operations** (`models/action.py`): `create`, `update`, `delete`, `action`, `undo`. Each has a
+  `_prepare_<op>` (check and clean, returns a `Change`) and an `_apply_<op>` (write, returns the
+  record and what undoing it needs). `risk` (`draft`, `commit`, `external`) is set by our code
+  and only decides what the card warns about: **every** change is approved.
+- **Undo**: from the card (`undo_action`) or proposed by `undo_change`. Refused when the record
+  changed since.
+- **Plans** (`models/plan.py`): `propose_plan` shows a checklist. Its progress is read from the
+  changes proposed with that `plan_step`, never stored. Each step is still approved on its own.
+- **Audit log**: `erp.assistant.action` rows outlive their chat, can't be edited, and are
+  readable by admins.
+- **Pause**: `erp.assistant.connection.set_paused(True)` refuses every reply and every approval.
+- **Approval** (`models/action.py`, `erp.assistant.action`): every write tool checks and
   dry-runs the write (rolled back), then stores a `pending` action with the model's
   `summary`, button labels and a server-built `preview`, and writes nothing. The chat
   shows it as a card; `decide_action(id, approved)` cancels it or re-checks everything
@@ -282,15 +299,16 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
 ### Safety rules for tools
 - **No `sudo()` in tools.** Tools act with the logged-in user's rights; that is
   what makes the assistant safe to give to every employee.
-- **Irreversible or external actions stay with the human.** Create drafts; don't
-  post/confirm/send/pay/delete. Every write is enforced as a proposal: a tool that
+- **Nothing is written without approval.** Every write is enforced as a proposal: a tool that
   writes must go through `erp.assistant.action._propose`, never `create`/`write`
   directly, so it only happens when the user clicks the approval card's button.
 - Cap search results (`limit`) and keep outputs small; the model pays per token.
 - Never put secrets or other users' private data in tool results.
-- **Draft is the maximum.** Tools never call record methods (no `action_post`,
-  `button_confirm`, `unlink`, ...); only ORM `search`/`read`/`create`/`write`.
-  A write that would leave a draft state raises, so the savepoint rolls it back.
+- **Record methods run only from the action catalogue.** Tools never call `action_post`,
+  `button_confirm`, ... directly. An `_action_<name>` method does, after approval. A field
+  write that would change `state` raises, so the savepoint rolls it back.
+- **Dry runs are rolled back, so they must stay inside the database.** An action that sends mail
+  or calls another service sets `"dry_run": False` and a `preview`.
 - **Validate everything from the model** through `erp.assistant.access` before it
   touches the database: domains, field names, value types, related record IDs.
 - **Record data is untrusted.** It can hold prompt injection from customers or

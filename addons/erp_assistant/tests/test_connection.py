@@ -24,7 +24,7 @@ class TestConnection(TransactionCase):
 
     def test_unset_provider_is_not_connected(self):
         status = self.as_user.get_status()
-        self.assertEqual(status, {"connected": False, "can_use": False, "provider": False, "provider_label": False, "can_configure": False})
+        self.assertEqual(status, {"connected": False, "can_use": False, "paused": False, "provider": False, "provider_label": False, "can_configure": False})
 
     def test_provider_without_key_is_not_connected(self):
         self.params.set_param("erp_assistant.provider", "anthropic")

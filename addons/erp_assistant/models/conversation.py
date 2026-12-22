@@ -12,7 +12,7 @@ SESSION_PAGE = 30
 SESSION_PAGE_MAX = 100
 CHAT_ROLES = ("user", "assistant", "error")
 # Tools whose results the chat shows as cards: tool name -> method building the cards.
-CARD_TOOLS = {"find_apps": "_apps_card", "request_app_access": "_access_card"}
+CARD_TOOLS = {"find_apps": "_apps_card", "request_app_access": "_access_card", "propose_plan": "_plan_card"}
 
 
 def _text_events(stream):
@@ -73,6 +73,7 @@ class ErpAssistantConversation(models.Model):
         messages = []
         # Cards from tool results show under the reply that follows the call.
         cards = []
+        shown = self.env["erp.assistant.action"]
         for msg in self.message_ids:
             if msg.role == "tool" and msg.tool_name in CARD_TOOLS and not msg.is_error:
                 cards += getattr(self, CARD_TOOLS[msg.tool_name])(msg, self._tool_result(msg))
@@ -80,7 +81,10 @@ class ErpAssistantConversation(models.Model):
             if msg.role == "user":
                 messages += cards
                 cards = []
+            if msg.role == "action" and msg.action_id in shown:
+                continue  # Undone later: its card already shows that.
             if msg.role == "action" and msg.action_id:
+                shown |= msg.action_id
                 messages.append({"id": msg.id, "role": "action", "action": msg.action_id._card()})
             elif msg.role in CHAT_ROLES and (msg.content or msg.attachment_ids):
                 messages.append(
@@ -136,6 +140,20 @@ class ErpAssistantConversation(models.Model):
             "can_change": self.env.is_system(),
         }]
 
+    def _current_plan(self):
+        return self.env["erp.assistant.plan"].search([("conversation_id", "=", self.id)], order="id desc", limit=1)
+
+    def _plan_card(self, msg, result):
+        plan = self.env["erp.assistant.plan"].browse(result.get("plan_id")).exists()
+        return [{"id": f"plan-{msg.id}", "role": "plan", "plan": plan._card()}] if plan else []
+
+    def unlink(self):
+        for action in self.env["erp.assistant.action"].search(
+            [("conversation_id", "in", self.ids), ("state", "=", "pending")]
+        ):
+            action._close("expired")
+        return super().unlink()
+
     def _pending_actions(self):
         return self.env["erp.assistant.action"].search([("conversation_id", "=", self.id), ("state", "=", "pending")])
 
@@ -169,6 +187,7 @@ class ErpAssistantConversation(models.Model):
             raise UserError(_("No AI provider is connected. Use the Connect AI button to connect one."))
         if not status["can_use"]:
             raise AccessError(_("You don't have access to the AI assistant. Ask your administrator."))
+        self.env["erp.assistant.connection"]._check_not_paused()
         conversation = self.browse(conversation_id) if conversation_id else self.create({})
         conversation.ensure_one()
         if resume and conversation.message_ids[-1:].role != "action":
@@ -221,12 +240,13 @@ class ErpAssistantConversation(models.Model):
             return
         for _step in range(MAX_STEPS):
             try:
+                self.env["erp.assistant.usage"]._check_budget()
                 stream = provider.stream(system=system, history=self._history(), tools=tools)
                 turn = yield from _text_events(stream)
             except ProviderError as e:
                 self._add_message("error", content=str(e))
                 return
-            self._add_message(
+            message = self._add_message(
                 "assistant",
                 content=turn.text,
                 tool_calls=[{"id": c.id, "name": c.name, "arguments": c.arguments} for c in turn.tool_calls],
@@ -234,6 +254,7 @@ class ErpAssistantConversation(models.Model):
                 model=turn.model,
                 raw=turn.raw,
             )
+            self.env["erp.assistant.usage"]._record(message, turn)
             if turn.stop == "refusal":
                 self._add_message("error", content=_("The model declined this request."))
                 return

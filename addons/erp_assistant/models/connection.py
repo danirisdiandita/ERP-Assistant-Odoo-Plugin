@@ -8,6 +8,7 @@ from ..providers import PROVIDERS, resolve_api_key
 # Providers an admin can connect with an API key, and whether each needs a model ID.
 MODEL_REQUIRED = {"openrouter": True, "anthropic": False, "openai": True}
 AUDIENCE_PARAM = "erp_assistant.audience"
+PAUSED_PARAM = "erp_assistant.paused"
 # Who may chat with the connected AI. "Only me" is "members" with one user.
 AUDIENCE_MODES = ("everyone", "members")
 EVERYONE = {"mode": "everyone", "user_ids": []}
@@ -34,10 +35,25 @@ class ErpAssistantConnection(models.AbstractModel):
         return {
             "connected": connected,
             "can_use": connected and self._may_use(),
+            "paused": self._is_paused(),
             "provider": provider,
             "provider_label": dict(PROVIDERS).get(provider, False),
             "can_configure": self.env.is_system(),
         }
+
+    def _is_paused(self):
+        return self.env["ir.config_parameter"].sudo().get_param(PAUSED_PARAM) == "1"
+
+    def _check_not_paused(self):
+        if self._is_paused():
+            raise UserError(_("An administrator paused the assistant. Nothing was changed."))
+
+    @api.model
+    def set_paused(self, paused):
+        """The kill switch: while paused no reply runs and no change is written."""
+        self._check_admin()
+        self.env["ir.config_parameter"].sudo().set_param(PAUSED_PARAM, "1" if paused else False)
+        return self.get_status()
 
     def _audience(self):
         # Unset means everyone, as before the setting existed.
