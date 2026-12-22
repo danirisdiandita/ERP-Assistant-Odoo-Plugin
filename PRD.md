@@ -237,50 +237,50 @@ or tax advice, automatic hiring decisions, or features that need Odoo Enterprise
 **★** marks the recommendation. Answer like `1A, 2A, 3B`, or "approve all ★".
 
 1. **How far may it go?**
-   - **A ★** Do real actions (confirm, post, send), with approval
+   - **A ★** Do real actions (confirm, post, send), with approval - A
    - **B** Stay at drafts only
-2. **How do approvals work for multi-step jobs?**
+2. **How do approvals work for multi-step jobs?** B
    - **A ★** Approve the plan once; risky steps (R3) ask again
    - **B** Approve every step
    - **C** Approve the plan once, including risky steps
-3. **Can anything run without approval?**
+3. **Can anything run without approval?** B
    - **A ★** Only easily undone actions (R1), if an admin switches it on
    - **B** Never
    - **C** Also business commitments (R2), under an amount limit the admin sets
-4. **May it delete records?**
+4. **May it delete records?** B
    - **A ★** Only drafts it created itself, with approval; otherwise cancel or archive
    - **B** Any record the user could delete, with approval
    - **C** Never
-5. **May it configure Odoo** (fields, users, installing apps)?
+5. **May it configure Odoo** (fields, users, installing apps)? (yes but depending on the user's privilege + approval)
    - **A ★** Later, as a separate admin-only Builder module
    - **B** Never
    - **C** In release 1
-6. **Which apps come first?**
+6. **Which apps come first?** A, B, C
    - **A ★** Sales, Accounting, Contacts and calendar
    - **B** Purchase and Inventory first
    - **C** CRM first
-7. **Where does the chat live?**
+7. **Where does the chat live?** A
    - **A ★** Full screen plus a side panel everywhere; as home screen if the user chooses
    - **B** Home screen for everyone by default
    - **C** Full screen only
-8. **What runs background work?**
+8. **What runs background work?** A
    - **A ★** Odoo's own scheduler, so there is nothing extra to install
    - **B** The OCA `queue_job` module: stronger queueing, one more dependency
-9. **What may scheduled routines do alone?**
+9. **What may scheduled routines do alone?** A
    - **A ★** Read, report, and leave proposals in the approval inbox
    - **B** Also run whatever decision 3 allows
-10. **How does it remember things?**
+10. **How does it remember things?** (every sessions persisted to the database, use that, or add limit if somehow the session already long enough that prompt cache is not possible)
     - **A ★** It suggests, the user confirms; everything can be viewed and deleted
     - **B** It saves automatically; everything can be viewed and deleted
     - **C** No memory, only admin playbooks
-11. **When do outside channels come?**
+11. **When do outside channels come?** - hold this feature 
     - **A ★** Discuss and email in release 4, WhatsApp and Telegram in release 5
     - **B** WhatsApp or Telegram much earlier
-12. **How is it sold?**
+12. **How is it sold?** Everything free (API use themselves)
     - **A ★** Free LGPL core, paid skill modules
     - **B** Everything free, paid support
     - **C** Everything paid
-13. **Is the release order right?**
+13. **Is the release order right?** A
     - **A ★** Act → See → Run → Know and cover → Everywhere
     - **B** See first: the impressive demo before the deeper actions
 
