@@ -2,10 +2,13 @@ import json
 import logging
 from contextlib import closing
 
-from odoo import _, api, http
+from odoo import _, api, fields, http
 from odoo.exceptions import UserError
-from odoo.http import request
+from odoo.http import content_disposition, request
 from odoo.modules.registry import Registry
+from odoo.tools.misc import format_datetime
+
+from ..export import chat_to_markdown
 
 _logger = logging.getLogger(__name__)
 
@@ -65,4 +68,21 @@ class ErpAssistantChat(http.Controller):
             ("Content-Type", "application/x-ndjson; charset=utf-8"),
             ("Cache-Control", "no-cache"),
             ("X-Accel-Buffering", "no"),
+        ])
+
+    @http.route("/erp_assistant/chat/export", type="http", auth="user", methods=["POST"])
+    def chat_export(self, conversation_id="", **kwargs):
+        """The chat as a Markdown file, holding what its owner sees on the chat screen."""
+        conversation = request.env["erp.assistant.conversation"].browse(_parse_id(conversation_id)).exists()
+        if not conversation:
+            raise request.not_found()
+        content = chat_to_markdown(
+            conversation.name,
+            format_datetime(request.env, fields.Datetime.now()),
+            conversation.get_chat_messages(),
+            conversation.get_base_url(),
+        )
+        return request.make_response(content, headers=[
+            ("Content-Type", "text/markdown; charset=utf-8"),
+            ("Content-Disposition", content_disposition(f"{conversation.name}.md")),
         ])

@@ -6,6 +6,7 @@ import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_d
 import { Dropdown } from "@web/core/dropdown/dropdown";
 import { DropdownItem } from "@web/core/dropdown/dropdown_item";
 import { ConnectionLostError } from "@web/core/network/rpc_service";
+import { download } from "@web/core/network/download";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
 import { standardActionServiceProps } from "@web/webclient/actions/action_service";
@@ -15,6 +16,7 @@ import { toSegments } from "./segments";
 
 const MODEL = "erp.assistant.conversation";
 const STREAM_URL = "/erp_assistant/chat/stream";
+const EXPORT_URL = "/erp_assistant/chat/export";
 const POLL_INTERVAL = 2000;
 const MAX_COMPOSER_HEIGHT = 200;
 // Keep following a streaming reply while the thread is within this many pixels of its end.
@@ -587,6 +589,18 @@ export class ChatAction extends Component {
             this.showResult(chat, result);
         } else if (failure) {
             await this.recover(chat, failure);
+        }
+    }
+
+    /** Downloads the chat as a Markdown file. */
+    async exportSession(session) {
+        try {
+            await download({ url: EXPORT_URL, data: { conversation_id: session.id } });
+        } catch (error) {
+            if (error instanceof ConnectionLostError) {
+                throw error;
+            }
+            this.notification.add(_t("This chat could not be exported. Reload the page and try again."), { type: "danger" });
         }
     }
 

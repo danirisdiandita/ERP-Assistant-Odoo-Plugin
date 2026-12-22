@@ -98,7 +98,7 @@
             text-overflow: ellipsis;
         }
 
-        .o_erp_assistant_delete {
+        .o_erp_assistant_session_button {
             flex: 0 0 auto;
             visibility: hidden;
             padding: 0 0.25rem;
@@ -107,13 +107,23 @@
             color: $text-muted;
 
             &:hover {
+                color: $primary;
+            }
+
+            &.o_erp_assistant_delete:hover {
                 color: $danger;
             }
         }
 
-        &:hover .o_erp_assistant_delete,
-        &:focus-within .o_erp_assistant_delete {
+        &:hover .o_erp_assistant_session_button,
+        &:focus-within .o_erp_assistant_session_button {
             visibility: visible;
+        }
+
+        @media (hover: none), (max-width: 767.98px) {
+            .o_erp_assistant_session_button {
+                visibility: visible;
+            }
         }
 
         // The whole row opens the chat, not only its name.
@@ -134,7 +144,7 @@
             }
         }
 
-        .o_erp_assistant_delete {
+        .o_erp_assistant_session_button {
             position: relative;
             z-index: 1;
         }
