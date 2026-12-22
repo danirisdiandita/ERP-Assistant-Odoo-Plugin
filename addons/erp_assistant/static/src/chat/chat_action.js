@@ -594,7 +594,14 @@ export class ChatAction extends Component {
 
     /** Downloads the chat as a Markdown file. */
     async exportSession(session) {
-        await download({ url: EXPORT_URL, data: { conversation_id: session.id } });
+        try {
+            await download({ url: EXPORT_URL, data: { conversation_id: session.id } });
+        } catch (error) {
+            if (error instanceof ConnectionLostError) {
+                throw error;
+            }
+            this.notification.add(_t("This chat could not be exported. Reload the page and try again."), { type: "danger" });
+        }
     }
 
     deleteSession(session) {

@@ -120,6 +120,12 @@
             visibility: visible;
         }
 
+        @media (hover: none), (max-width: 767.98px) {
+            .o_erp_assistant_session_button {
+                visibility: visible;
+            }
+        }
+
         // The whole row opens the chat, not only its name.
         position: relative;
 

@@ -3,14 +3,22 @@ import re
 
 from odoo import _
 
-_LOCAL_LINK = re.compile(r"\]\((?=/(?!/))")
+from .models.access import ACCESS_LEVELS
+
+_LOCAL_LINK = re.compile(r"(?<!\\)\]\((?=/(?!/))")
+# As on the chat screen, only web pages and pages of this Odoo open.
+_FOREIGN_LINK = re.compile(r"\]\((?!https?://|/(?!/))", re.IGNORECASE)
 _HTML = re.compile(r"<(?=[A-Za-z/!?])")
+_INLINE_SYNTAX = re.compile(r"[\\`\[\]]|" + _HTML.pattern)
+_BLOCK_SYNTAX = re.compile(r"^([ \t]*)(?=#|>|~~~|=+[ \t]*$|-+[ \t]*$)", re.MULTILINE)
+_FENCE = re.compile(r"^(\s*)(`{3,}|~{3,})")
+_BULLET = re.compile(r"^(\s*)•\s+")
 
 
 def chat_to_markdown(title, exported_on, messages, base_url):
     """``messages`` is what ``get_chat_messages`` returns; ``base_url`` makes record links work outside Odoo."""
     title = " ".join(title.split())
-    blocks = [f"# {_safe(title)}", _("Exported from ERP Assistant on %s", exported_on)]
+    blocks = [f"# {_plain(title)}", _("Exported from ERP Assistant on %s", exported_on)]
     author = None
     for message in messages:
         role = message["role"]
@@ -21,16 +29,43 @@ def chat_to_markdown(title, exported_on, messages, base_url):
     return _LOCAL_LINK.sub(lambda _match: f"]({base_url}", "\n\n".join(blocks)) + "\n"
 
 
-def _safe(text):
-    """Chats quote customers and suppliers. As on the chat screen, their HTML and images stay
-    text, so opening the file loads nothing. Entities, unlike backslashes, can't be cancelled
-    by a backslash already in the text."""
-    return _HTML.sub("&lt;", text).replace("![", "&#33;[")
+def _lines(text):
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _plain(text):
+    """Text the chat screen shows as it is: what users type, and record data on cards."""
+    text = _INLINE_SYNTAX.sub(lambda match: "\\" + match[0], _lines(text))
+    return _BLOCK_SYNTAX.sub(r"\1\\", text)
+
+
+def _markdown(text):
+    """The assistant's Markdown, limited to what the chat screen renders.
+
+    It may quote customers and suppliers, so HTML and images stay text and opening the file
+    loads nothing. That also changes HTML inside code samples: telling code apart must agree
+    with every viewer, and a mistake would let the HTML through.
+    """
+    lines, fence = [], None
+    for line in _lines(text).split("\n"):
+        line = _HTML.sub("&lt;", line).replace("![", "&#33;[")
+        marker = _FENCE.match(line)
+        if fence:
+            if marker and marker[2].startswith(fence[2]) and line.strip() == marker[2]:
+                fence = None
+        elif marker:
+            fence = marker
+        elif line.strip():
+            line = _FOREIGN_LINK.sub("]&#40;", _BULLET.sub(r"\1- ", line)).replace("]:", "]&#58;")
+            line = line.rstrip() + "  "  # Keeps the line break.
+        lines.append(line)
+    if fence:
+        lines.append(fence[1] + fence[2])  # An open code block would swallow the rest of the file.
+    return "\n".join(lines).rstrip()
 
 
 def _link(label, url):
-    label = _safe(label).replace("[", "(").replace("]", ")")
-    return f"[{label}]({url})" if url else label
+    return f"[{_plain(label)}]({url})" if url else _plain(label)
 
 
 def _quote(lines):
@@ -39,59 +74,71 @@ def _quote(lines):
 
 def _user(message):
     # The user types plain text, where a line break is a line break.
-    lines = [_safe(message["content"]).replace("\n", "  \n")] if message["content"] else []
+    lines = [_plain(message["content"]).replace("\n", "  \n")] if message["content"] else []
     if message["files"]:
-        lines.append(_("Files: %s", ", ".join(_safe(file["name"]) for file in message["files"])))
+        lines.append(_("Files: %s", ", ".join(_plain(file["name"]) for file in message["files"])))
     return "\n\n".join(lines)
 
 
 def _assistant(message):
-    return _safe(message["content"])
+    return _markdown(message["content"])
 
 
 def _error(message):
-    return _quote([_("Error: %s", _safe(message["content"]))])
+    return _quote([_("Error: %s", _plain(message["content"]))])
 
 
 def _action(message):
     action = message["action"]
     rows = []
     for row in action["preview"]:
-        value = _safe(str(row["value"])).replace("\n", "  \n  ")
+        value = _plain(str(row["value"])).replace("\n", "  \n  ")
         # A row without a label continues the one above, such as the body of an email. The two
         # spaces at the end keep its line breaks.
-        rows.append(f"- {_safe(row['label'])}: {value}  " if row["label"] else f"  {value}  ")
+        rows.append(f"- {_plain(row['label'])}: {value}  " if row["label"] else f"  {value}  ")
     result = action["result"] or {}
     record = _link(result.get("display_name") or "", result.get("url"))
     outcome = {
         "pending": _("Waiting for approval"),
-        "done": _("Approved and done: %s", record) if record else _("Approved and done"),
+        "done": DONE[action["operation"]](record),
         "undone": _("Undone"),
         "cancelled": _("Cancelled"),
         "expired": _("Expired"),
-        "failed": _("Failed: %s", _safe(action["error"] or "")),
+        "failed": _("Failed: %s", _plain(action["error"] or "")),
     }[action["state"]]
-    return _quote([f"**{_safe(action['summary'])}**", "", *rows, *([""] if rows else []), outcome])
+    return _quote([f"**{_plain(action['summary'])}**", "", *rows, *([""] if rows else []), outcome])
 
 
 def _plan(message):
     states = {"todo": _("to do"), "waiting": _("waiting for approval"), "done": _("done"),
               "cancelled": _("cancelled"), "failed": _("failed"), "undone": _("undone")}
     steps = [
-        f"{number}. {_link(step['title'], step['url'])} ({states[step['state']]})"
+        f"{number}. {_link(step['title'], step['state'] == 'done' and step['url'])} ({states[step['state']]})"
         for number, step in enumerate(message["plan"]["steps"], start=1)
     ]
-    return _quote([f"**{_safe(message['plan']['title'])}**", "", *steps])
+    return _quote([f"**{_plain(message['plan']['title'])}**", "", *steps])
 
 
 def _apps(message):
-    return _quote([_("Apps: %s", ", ".join(_safe(app["name"]) for app in message["apps"]))])
+    states = {True: _("installed"), False: _("not installed")}
+    apps = [f"- {_link(app['name'], app['url'])} ({states[app['installed']]})" for app in message["apps"]]
+    return _quote([_("Apps:"), "", *apps])
 
 
 def _access(message):
-    return _quote([_("App access requested: %s", _safe(message["name"])), "", _safe(message["reason"])])
+    allowed = ACCESS_LEVELS.index(message["level"]) >= ACCESS_LEVELS.index(message["requested"])
+    outcome = _("Allowed") if allowed else _("Waiting for an administrator")
+    title = _("App access requested: %s", _plain(message["name"]))
+    return _quote([f"**{title}**", "", _plain(message["reason"]), "", outcome])
 
 
+DONE = {
+    "create": lambda record: _("Approved. Created %s", record),
+    "update": lambda record: _("Approved. Updated %s", record),
+    "delete": lambda record: _("Approved. Deleted %s", record),
+    "action": lambda record: _("Approved. Done: %s", record),
+    "undo": lambda record: _("Approved. Reversed %s", record),
+}
 AUTHORS = {"user": lambda: _("You"), "assistant": lambda: _("Assistant")}
 RENDERERS = {
     "user": _user,
