@@ -11,12 +11,15 @@ from .base import ProviderError, ProviderTurn, ToolCall, finish
 PROVIDERS = [
     ("manual", "Mockup replies (no AI)"),
     ("anthropic", "Claude (Anthropic)"),
+    ("claude_code", "Claude Code"),
     ("openai", "OpenAI"),
     ("openrouter", "OpenRouter"),
 ]
 # Providers that need an API key, and the server environment variable that
-# supplies one when no key is stored in Settings.
+# supplies one when no key is stored in Settings. Claude Code's "key" is the connection code
+# of one user's own bridge, so it has no server-wide variable.
 API_KEY_ENV = {
+    "claude_code": None,
     "anthropic": "ANTHROPIC_API_KEY",
     "openai": "OPENAI_API_KEY",
     "openrouter": "OPENROUTER_API_KEY",
@@ -27,7 +30,8 @@ def resolve_api_key(name, stored_key):
     """The stored key, else the provider's environment variable, else None."""
     if name not in API_KEY_ENV:
         return None
-    return stored_key or os.environ.get(API_KEY_ENV[name]) or None
+    variable = API_KEY_ENV[name]
+    return stored_key or (variable and os.environ.get(variable)) or None
 
 
 def _manual(model, api_key):
@@ -42,6 +46,12 @@ def _anthropic(model, api_key):
     return AnthropicProvider(model=model, api_key=api_key)
 
 
+def _claude_code(model, api_key):
+    from .claude_code_provider import ClaudeCodeProvider
+
+    return ClaudeCodeProvider(model=model, api_key=api_key)
+
+
 def _openai_compatible(name):
     def factory(model, api_key):
         from .openai_provider import OpenAIProvider
@@ -54,6 +64,7 @@ def _openai_compatible(name):
 FACTORIES = {
     "manual": _manual,
     "anthropic": _anthropic,
+    "claude_code": _claude_code,
     "openai": _openai_compatible("openai"),
     "openrouter": _openai_compatible("openrouter"),
 }

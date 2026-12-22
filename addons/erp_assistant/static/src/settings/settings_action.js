@@ -1,6 +1,7 @@
 /** @odoo-module **/
 
 import { Component, onWillStart, useEffect, useState } from "@odoo/owl";
+import { browser } from "@web/core/browser/browser";
 import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
 import { _lt, _t } from "@web/core/l10n/translation";
 import { RPCError } from "@web/core/network/rpc_service";
@@ -32,10 +33,23 @@ export const PROVIDER_TABS = [
             { id: "claude-haiku-5-5", label: _lt("Claude Haiku 5.5") },
             { id: "claude-fable-5-2", label: _lt("Claude Fable 5.2") },
         ],
-        connect: {
-            label: _lt("Connect with Claude Code"),
-            comingSoon: _lt("Connecting from Claude Code is coming soon. Use an API key for now."),
-        },
+        connect: { label: _lt("Connect with Claude Code"), tabId: "claude_code" },
+    },
+    {
+        id: "claude_code",
+        label: _lt("Claude Code"),
+        provider: "claude_code",
+        // One person's own Claude plan: only the administrator who connects it can chat.
+        personal: true,
+        keyLabel: _lt("Connection code"),
+        modelRequired: false,
+        models: [
+            { id: "", label: _lt("Your plan's default") },
+            { id: "opus", label: _lt("Opus") },
+            { id: "sonnet", label: _lt("Sonnet") },
+            { id: "haiku", label: _lt("Haiku") },
+        ],
+        connect: null,
     },
     {
         id: "chatgpt",
@@ -381,7 +395,22 @@ export class SettingsAction extends Component {
         return app.models === 1 ? _t("1 model") : _t("%s models", app.models);
     }
 
+    /** Starts the bridge at the address this Odoo server can reach. */
+    get bridgeCommand() {
+        const host = this.state.settings.bridge_host;
+        return "python3 claude_code_bridge.py" + (host === "127.0.0.1" ? "" : ` --host ${host}`);
+    }
+
+    async copyBridgeCommand() {
+        await browser.navigator.clipboard.writeText(this.bridgeCommand);
+        this.notification.add(_t("Command copied."), { type: "success" });
+    }
+
     connectLocal() {
+        if (this.tab.connect.tabId) {
+            this.state.form.tabId = this.tab.connect.tabId;
+            return;
+        }
         this.notification.add(this.tab.connect.comingSoon.toString(), { type: "info" });
     }
 }
