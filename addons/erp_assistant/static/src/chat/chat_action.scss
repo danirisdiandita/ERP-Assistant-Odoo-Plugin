@@ -947,23 +947,44 @@
     }
 
     .o_erp_assistant_action_preview {
-        width: 100%;
-        margin-top: 0.75rem;
+        margin: 0.75rem 0 0;
         font-size: 0.9em;
 
-        th,
-        td {
+        > div {
+            display: grid;
+            grid-template-columns: 35% 1fr;
+            gap: 0 1rem;
             padding: 0.25rem 0;
-            vertical-align: top;
             border-top: 1px solid $border-color;
+        }
+
+        dt {
+            font-weight: normal;
+            color: $text-muted;
+        }
+
+        dd {
+            min-width: 0;
+            margin: 0;
             overflow-wrap: anywhere;
         }
 
-        th {
-            width: 35%;
-            padding-right: 1rem;
-            font-weight: normal;
-            color: $text-muted;
+        .o_erp_assistant_preview_recipient dd {
+            font-weight: 600;
+        }
+
+        // A longer text gets the full width, its label above it.
+        .o_erp_assistant_preview_text {
+            display: block;
+
+            dd {
+                margin: 0.15rem 0 0.5rem;
+                padding: 0.65rem 0.9rem;
+                border-radius: 0.6rem;
+                background-color: $o-gray-100;
+                line-height: 1.5;
+                white-space: pre-wrap;
+            }
         }
     }
 
@@ -1127,6 +1148,13 @@
 
         .o_erp_assistant_message_user {
             max-width: 88%;
+        }
+
+        .o_erp_assistant_markdown_table {
+            th,
+            td {
+                padding: 0.45rem 0.6rem;
+            }
         }
 
         .o_erp_assistant_app {

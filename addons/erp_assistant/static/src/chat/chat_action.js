@@ -100,6 +100,27 @@ async function readEvents(response, onEvent) {
     }
 }
 
+// "Name <a@b.c>" or a bare address, one or several.
+const RECIPIENT = /^(?:[^<>@]*<)?[^\s<>@,]+@[^\s<>@,]+>?(?:,.*)?$/;
+
+/**
+ * The rows of an approval card. Rows without a label carry on the text of the one above
+ * them (the lines of an email, say), so they become one block.
+ */
+export function previewRows(preview) {
+    const rows = [];
+    for (const { label, value } of preview) {
+        if (!label && rows.length) {
+            const last = rows.at(-1);
+            last.value += `\n${value}`;
+            last.kind = "text";
+        } else {
+            rows.push({ label, value, kind: RECIPIENT.test(value) ? "recipient" : "value" });
+        }
+    }
+    return rows;
+}
+
 /**
  * One conversation on this screen. A reply writes to the chat it was started from, so
  * the user can open another chat meanwhile.
@@ -126,6 +147,7 @@ export class ChatAction extends Component {
     toSegments = toSegments;
     fileAccept = FILE_ACCEPT;
     planStates = PLAN_STATES;
+    previewRows = previewRows;
 
     setup() {
         this.orm = useService("orm");

@@ -282,12 +282,13 @@
     <t t-name="erp_assistant.ChatAction.Action">
         <section t-attf-class="o_erp_assistant_action o_erp_assistant_action_{{ action.state }}" t-att-aria-label="action.summary">
             <div class="o_erp_assistant_action_title" t-esc="action.summary"/>
-            <table t-if="action.preview.length" class="o_erp_assistant_action_preview">
-                <tr t-foreach="action.preview" t-as="row" t-key="row_index">
-                    <th scope="row" t-esc="row.label"/>
-                    <td t-esc="row.value"/>
-                </tr>
-            </table>
+            <dl t-if="action.preview.length" class="o_erp_assistant_action_preview">
+                <div t-foreach="previewRows(action.preview)" t-as="row" t-key="row_index"
+                     t-attf-class="o_erp_assistant_preview_{{ row.kind }}">
+                    <dt t-esc="row.label"/>
+                    <dd t-esc="row.value"/>
+                </div>
+            </dl>
             <t t-if="action.state === 'pending'">
                 <t t-set="notice" t-value="riskNotice(action)"/>
                 <div t-if="notice" t-attf-class="o_erp_assistant_risk o_erp_assistant_risk_{{ notice.level }}">
