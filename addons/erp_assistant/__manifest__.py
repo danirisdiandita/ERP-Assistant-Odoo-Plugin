@@ -20,6 +20,7 @@ connection and the tool registry.
         "views/settings_action.xml",
         "views/res_config_settings_views.xml",
         "views/usage_views.xml",
+        "views/audit_views.xml",
         "views/menus.xml",
     ],
     "assets": {

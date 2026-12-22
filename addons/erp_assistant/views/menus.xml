@@ -10,4 +10,6 @@
               parent="erp_assistant_menu_config" action="settings_page_action" sequence="10"/>
     <menuitem id="erp_assistant_menu_usage" name="Usage"
               parent="erp_assistant_menu_config" action="usage_action" sequence="20"/>
+    <menuitem id="erp_assistant_menu_audit_log" name="Audit log"
+              parent="erp_assistant_menu_config" action="audit_log_action" sequence="30"/>
 </odoo>
