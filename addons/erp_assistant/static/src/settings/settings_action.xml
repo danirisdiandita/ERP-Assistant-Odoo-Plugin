@@ -16,6 +16,7 @@
                             t-on-click="() => state.section = item.id">
                         <i t-attf-class="fa {{ item.icon }} fa-fw" aria-hidden="true"/>
                         <span class="flex-grow-1" t-esc="item.label"/>
+                        <span t-if="item.id === 'safety' and state.paused" class="badge rounded-pill text-bg-warning">Paused</span>
                         <span t-if="isSectionDirty(item)" class="o_erp_assistant_settings_dirty"
                               data-tooltip="Unsaved changes" aria-label="Unsaved changes"/>
                     </button>
@@ -25,7 +26,7 @@
                 <div class="o_erp_assistant_settings_page">
                     <header class="o_erp_assistant_settings_header">
                         <h1 t-esc="section.label"/>
-                        <div class="d-flex gap-2">
+                        <div t-if="section.parts.length or isDirty" class="d-flex gap-2">
                             <button type="button" class="btn btn-secondary" t-att-disabled="!isDirty or state.saving"
                                     t-on-click="reset">Discard</button>
                             <button type="button" class="btn btn-primary o_erp_assistant_settings_save"
@@ -110,11 +111,20 @@
                             </div>
                         </section>
                     </t>
-                    <t t-else="">
+                    <t t-elif="state.section === 'apps'">
                         <section class="o_erp_assistant_settings_section">
                             <p class="text-muted">
-                                Read: the assistant can search and read records. Drafts: it can also create and edit
-                                drafts. It never posts, confirms, sends, pays or deletes.
+                                What the assistant may do in each app. Each level includes the one before it, and never
+                                goes beyond the rights of the person chatting.
+                            </p>
+                            <dl class="o_erp_assistant_levels">
+                                <t t-foreach="levels" t-as="level" t-key="level.id">
+                                    <dt t-esc="level.label"/>
+                                    <dd t-esc="level.hint"/>
+                                </t>
+                            </dl>
+                            <p class="o_erp_assistant_levels_note">
+                                <i class="fa fa-check-square-o me-2" aria-hidden="true"/>Every change is a card in the chat. Nothing is written until the person approves it.
                             </p>
                             <div t-if="!state.apps.length" class="text-center text-muted py-4">
                                 <i class="fa fa-th-large fa-2x mb-2" aria-hidden="true"/>
@@ -123,8 +133,8 @@
                             </div>
                             <ul t-else="" class="list-group">
                                 <li t-foreach="state.apps" t-as="app" t-key="app.module"
-                                    class="list-group-item d-flex align-items-center gap-3">
-                                    <div class="flex-grow-1">
+                                    class="list-group-item o_erp_assistant_app_row">
+                                    <div class="o_erp_assistant_app_row_name">
                                         <div class="fw-semibold" t-esc="app.name"/>
                                         <div class="small text-muted" t-esc="modelCount(app)"/>
                                     </div>
@@ -145,7 +155,7 @@
                                                    t-att-checked="state.form.levels[app.module] === level.id"
                                                    t-att-disabled="state.saving"
                                                    t-on-change="() => state.form.levels[app.module] = level.id"/>
-                                            <label t-attf-class="btn {{ level.buttonClass }}"
+                                            <label t-attf-class="btn {{ state.form.levels[app.module] === level.id ? level.buttonClass : 'btn-outline-secondary' }}"
                                                    t-attf-for="o_erp_assistant_access_{{ app.module }}_{{ level.id }}"
                                                    t-esc="level.label"/>
                                         </t>
@@ -154,8 +164,115 @@
                             </ul>
                         </section>
                     </t>
+                    <t t-elif="state.section === 'usage'">
+                        <section class="o_erp_assistant_settings_section">
+                            <h2>This month</h2>
+                            <p class="text-muted">Tokens are what AI providers charge for. 1,000 tokens is about 750 words.</p>
+                            <div t-if="!state.usage" class="text-muted">
+                                <i class="fa fa-circle-o-notch fa-spin me-2" aria-hidden="true"/>Loading the figures
+                            </div>
+                            <t t-else="">
+                            <div class="o_erp_assistant_figures">
+                                <div class="o_erp_assistant_figure">
+                                    <div class="o_erp_assistant_figure_label">Tokens today</div>
+                                    <div class="o_erp_assistant_figure_value" t-esc="formatTokens(state.usage.today_tokens)"/>
+                                </div>
+                                <div class="o_erp_assistant_figure">
+                                    <div class="o_erp_assistant_figure_label">Tokens this month</div>
+                                    <div class="o_erp_assistant_figure_value" t-esc="formatTokens(state.usage.month_tokens)"/>
+                                </div>
+                                <div class="o_erp_assistant_figure">
+                                    <div class="o_erp_assistant_figure_label">Estimated cost this month</div>
+                                    <div t-if="state.usage.month_cost !== false" class="o_erp_assistant_figure_value"
+                                         t-esc="formatCost(state.usage.month_cost)"/>
+                                    <div t-else="" class="text-muted">Set the prices below to see it.</div>
+                                </div>
+                            </div>
+                            <table t-if="state.usage.users.length" class="table o_erp_assistant_usage_table">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Person</th>
+                                        <th scope="col" class="text-end">Tokens</th>
+                                        <th t-if="state.usage.month_cost !== false" scope="col" class="text-end">Estimated cost</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr t-foreach="state.usage.users" t-as="person" t-key="person_index">
+                                        <td t-esc="person.name"/>
+                                        <td class="text-end" t-esc="formatTokens(person.tokens)"/>
+                                        <td t-if="state.usage.month_cost !== false" class="text-end" t-esc="formatCost(person.cost)"/>
+                                    </tr>
+                                </tbody>
+                            </table>
+                            <p t-else="" class="text-muted mb-0">Nobody has used the assistant this month. Figures appear after the first reply.</p>
+                            </t>
+                        </section>
+                        <section class="o_erp_assistant_settings_section">
+                            <h2>Limits</h2>
+                            <p class="text-muted">Replies stop when a limit is reached. Leave a limit empty for none.</p>
+                            <div class="o_erp_assistant_numbers">
+                                <t t-foreach="limitFields" t-as="field" t-key="field.name" t-call="erp_assistant.SettingsAction.Number"/>
+                            </div>
+                        </section>
+                        <section class="o_erp_assistant_settings_section">
+                            <h2>Prices</h2>
+                            <p class="text-muted">What your provider charges for the model, from its price list. Only used to estimate the cost.</p>
+                            <div class="o_erp_assistant_numbers">
+                                <t t-foreach="priceFields" t-as="field" t-key="field.name" t-call="erp_assistant.SettingsAction.Number"/>
+                            </div>
+                        </section>
+                    </t>
+                    <t t-else="">
+                        <section class="o_erp_assistant_settings_section">
+                            <div class="o_erp_assistant_setting_line">
+                                <div>
+                                    <h2 id="o_erp_assistant_pause_label">Pause the assistant</h2>
+                                    <p class="text-muted mb-0" id="o_erp_assistant_pause_hint">
+                                        Stops replies and changes for everyone, right away. Chats stay readable.
+                                    </p>
+                                </div>
+                                <div class="form-check form-switch o_erp_assistant_switch">
+                                    <input type="checkbox" role="switch" class="form-check-input" t-att-checked="state.paused"
+                                           aria-labelledby="o_erp_assistant_pause_label" aria-describedby="o_erp_assistant_pause_hint"
+                                           t-on-click.prevent="togglePause"/>
+                                </div>
+                            </div>
+                            <div t-if="state.paused" class="o_erp_assistant_paused_note" role="status">
+                                <i class="fa fa-pause-circle me-2" aria-hidden="true"/>The assistant is paused for everyone.
+                            </div>
+                        </section>
+                        <section class="o_erp_assistant_settings_section">
+                            <div class="o_erp_assistant_setting_line">
+                                <div>
+                                    <h2>Activity log</h2>
+                                    <p class="text-muted mb-0">Every change the assistant proposed, who decided it and what came of it.</p>
+                                </div>
+                                <button type="button" class="btn btn-secondary flex-shrink-0" t-on-click="openActivityLog">
+                                    <i class="fa fa-history me-2" aria-hidden="true"/>Open log
+                                </button>
+                            </div>
+                        </section>
+                    </t>
                 </div>
             </main>
+        </div>
+    </t>
+
+    <t t-name="erp_assistant.SettingsAction.Number">
+        <div>
+            <label class="form-label fw-semibold" t-attf-for="o_erp_assistant_{{ field.name }}" t-esc="field.label"/>
+            <div class="input-group has-validation">
+                <input type="number" min="0" t-att-step="field.part === 'limits' ? 1 : 'any'" class="form-control"
+                       t-att-class="{ 'is-invalid': !isNumberValid(field) }"
+                       t-attf-id="o_erp_assistant_{{ field.name }}" t-model="state.form.numbers[field.name]"
+                       t-att-placeholder="field.part === 'limits' ? 'No limit' : 'Not set'" t-att-disabled="state.saving"/>
+                <span class="input-group-text" t-esc="field.unit"/>
+            </div>
+            <div t-if="!isNumberValid(field)" class="small text-danger mt-1">
+                <t t-if="field.part === 'limits'">Enter a whole number, or leave it empty.</t>
+                <t t-else="">Enter a positive number, or leave it empty.</t>
+            </div>
+            <div t-elif="field.hint" class="form-text" t-esc="field.hint"/>
         </div>
     </t>
 </templates>
