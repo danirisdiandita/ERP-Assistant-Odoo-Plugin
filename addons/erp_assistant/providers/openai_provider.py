@@ -54,6 +54,20 @@ def to_openai_messages(system, history):
     return messages
 
 
+def token_usage(usage):
+    """The neutral counts of a Chat Completions ``usage`` object, whose
+    ``prompt_tokens`` include the cached ones."""
+    details = usage.prompt_tokens_details
+    cache_read = getattr(details, "cached_tokens", None) or 0
+    cache_write = getattr(details, "cache_write_tokens", None) or 0
+    return {
+        "input": max(usage.prompt_tokens - cache_read - cache_write, 0),
+        "output": usage.completion_tokens,
+        "cache_read": cache_read,
+        "cache_write": cache_write,
+    }
+
+
 class OpenAIProvider:
     """OpenAI, and OpenRouter through its OpenAI-compatible endpoint."""
 
@@ -77,7 +91,7 @@ class OpenAIProvider:
 
     def stream(self, system, history, tools):
         openai = self._openai
-        text, calls, finish_reason, model = [], {}, None, None
+        text, calls, finish_reason, model, usage = [], {}, None, None, None
         try:
             chunks = self.client.chat.completions.create(
                 model=self.model,
@@ -94,9 +108,11 @@ class OpenAIProvider:
                     for t in tools
                 ],
                 stream=True,
+                stream_options={"include_usage": True},
             )
             for chunk in chunks:
                 model = model or chunk.model
+                usage = chunk.usage or usage
                 if not chunk.choices:
                     continue
                 choice = chunk.choices[0]
@@ -142,4 +158,7 @@ class OpenAIProvider:
             stop = "tool_use"
         else:
             stop = {"length": "max_tokens", "content_filter": "refusal"}.get(finish_reason, "end")
-        return ProviderTurn(text="".join(text).strip(), tool_calls=tool_calls, stop=stop, model=model or self.model)
+        return ProviderTurn(
+            text="".join(text).strip(), tool_calls=tool_calls, stop=stop, model=model or self.model,
+            usage=token_usage(usage) if usage else {},
+        )
