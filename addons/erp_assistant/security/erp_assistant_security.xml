@@ -25,6 +25,12 @@
         <field name="domain_force">[('conversation_id.user_id', '=', user.id)]</field>
         <field name="groups" eval="[(4, ref('base.group_user'))]"/>
     </record>
+    <record id="rule_run_own" model="ir.rule">
+        <field name="name">ERP Assistant: own runs</field>
+        <field name="model_id" ref="model_erp_assistant_run"/>
+        <field name="domain_force">[('user_id', '=', user.id)]</field>
+        <field name="groups" eval="[(4, ref('base.group_user'))]"/>
+    </record>
     <!-- The proposed changes are the audit log: administrators read everyone's. -->
     <record id="rule_action_audit" model="ir.rule">
         <field name="name">ERP Assistant: administrators read all changes</field>

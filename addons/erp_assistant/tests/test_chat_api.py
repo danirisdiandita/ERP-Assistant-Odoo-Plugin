@@ -32,6 +32,7 @@ class TestChatApi(TransactionCase):
         first = self.Conversation.send_chat_message(None, "Hello")
         second = self.Conversation.send_chat_message(first["session"]["id"], "Find customer Deco Addict")
         self.assertEqual(second["session"], first["session"])
+        self.assertFalse(second["session"]["running"])
         self.assertEqual([m["role"] for m in second["messages"]], ["user", "assistant"] * 2)
         self.assertEqual(second["messages"][2]["content"], "Find customer Deco Addict")
 
@@ -46,7 +47,10 @@ class TestChatApi(TransactionCase):
         self.env.invalidate_all()
         self.assertEqual(
             self.Conversation.get_chat_sessions()["sessions"],
-            [{"id": newer.id, "name": "Newer"}, {"id": older.id, "name": "Older"}],
+            [
+                {"id": newer.id, "name": "Newer", "running": False},
+                {"id": older.id, "name": "Older", "running": False},
+            ],
         )
 
     def test_sessions_load_in_pages_until_the_last(self):
