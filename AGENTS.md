@@ -9,13 +9,16 @@ for **ERP Assistant**, an AI chat assistant that acts inside Odoo.
 |---|---|
 | Odoo baseline | **17.0** (Community). Later versions are ported forward on their own branches. |
 | Branch | `17.0` = code for Odoo 17. Never mix version-specific code into one branch. |
-| Modules | `addons/erp_assistant` (core) · `addons/erp_assistant_account` (invoicing skill) |
+| Modules | `addons/erp_assistant` (core) · one skill module per app: `erp_assistant_account`, `_sale`, `_purchase`, `_stock`, `_crm`, `_mail` |
 | Runtime | Docker: `odoo` (image built from `Dockerfile`) + `db` (postgres:16) |
 | URL | http://localhost:8069 · database `dev` · login `admin` / `admin` |
 
 ```
 .
 ├── AGENTS.md / CLAUDE.md      # this guide (CLAUDE.md imports it)
+├── PRD.md                     # product plan and decisions
+├── evals/                     # scored tasks for the assistant, see evals/README.md
+├── scripts/test.sh            # tests in throwaway databases, safe in parallel
 ├── DESIGNS.md                 # UI rules: Odoo dialogs, never browser popups
 ├── Dockerfile                 # odoo:17 + requirements.txt
 ├── requirements.txt           # Python deps the modules need (anthropic, openai)
@@ -29,7 +32,11 @@ for **ERP Assistant**, an AI chat assistant that acts inside Odoo.
     │   ├── providers/         # manual (mockups), anthropic, openai (+ OpenRouter)
     │   ├── static/src/chat/   # OWL client action: the chat screen
     │   ├── security/  views/  tests/
-    └── erp_assistant_account/ # tools: search_partners, create_partner, search_products, create_invoice
+    ├── erp_assistant_account/ # tools: search_partners, create_partner, search_products, create_invoice;
+    │                          # actions: post, send, pay, credit; helpers the sales module shares
+    ├── erp_assistant_sale/    # actions: confirm, invoice, send, cancel (depends on erp_assistant_account)
+    ├── erp_assistant_purchase/ erp_assistant_stock/ erp_assistant_crm/   # their app's actions
+    └── erp_assistant_mail/    # notes, emails, activities on any act-level record; meetings with attendees
 ```
 
 ## Commands
@@ -43,9 +50,11 @@ docker compose build odoo                  # after changing requirements.txt
 docker compose exec odoo odoo -d dev -u erp_assistant,erp_assistant_account --stop-after-init --no-http
 docker compose restart odoo
 
-# Run tests (always before committing)
-docker compose run --rm odoo odoo -d dev -u erp_assistant,erp_assistant_account \
-  --test-enable --test-tags /erp_assistant,/erp_assistant_account --stop-after-init
+# Run tests (always before committing). Uses throwaway databases, never `dev`.
+scripts/test.sh                            # every module, side by side
+scripts/test.sh erp_assistant_account      # one module
+
+evals/run.sh --fake                        # prove the evaluation tasks with scripted replies, no AI
 
 docker compose exec odoo odoo shell -d dev --no-http    # Python shell with `env`
 ```
@@ -152,7 +161,7 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
    │  erp.assistant.action.decide_action(action_id, approved)
    │  POST /erp_assistant/chat/stream (text, conversation_id) ─► NDJSON events
    └─► _chat_events() expires a pending proposal, appends the user message, then
-       _run_agent(): loop (max 10 steps), a generator of events
+       _run_agent(): loop (max 50 steps, each committed), a generator of events
          provider.stream(system, history, tools) yields text ─► returns ProviderTurn(text, tool_calls, stop, raw)
          for each tool call ─► erp.assistant.agent._run_tool(name, args)
                                  (validates args, runs in a savepoint as the CURRENT USER)
@@ -164,20 +173,42 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
   thread). The sidebar loads the next page of sessions when its end scrolls into
   view, and moves or removes sessions locally after a send or delete, so offsets
   stay aligned with the server's order. Sessions are `erp.assistant.conversation` records; the UI only sees
-  `{id, name}` sessions and `{id, role, content}` messages (user, assistant text,
-  error), plus `{id, role: "action", action}` approval cards. Tool rows and empty
+  `{id, name}` sessions and `{id, role, content, files}` messages (user, assistant text,
+  error), plus `{id, role: "action", action}` approval cards, and cards built from tool results (`CARD_TOOLS` in
+  `conversation.py`), read again from the current state and shown under the reply that follows the call:
+  `{role: "apps"}` from `find_apps`, `{role: "access"}` from `request_app_access`. Tool rows and empty
   tool-call turns stay server-side.
   Until a provider is connected the chat is locked (composer, suggestions and
   "New chat" disabled; old sessions stay readable) and shows a **Connect AI**
   button for admins, or a notice for other users. The button opens the settings page.
+- **Files**: the composer takes files from a paperclip, drag and drop, or paste, and
+  the stream POST sends them as multipart `files`. `check_files` in `models/message.py`
+  refuses a message before anything is stored, unless every file is one the model can read:
+  at most `MAX_FILES` of `MAX_FILE_BYTES`, kind sniffed from the bytes (`FILE_KINDS`: image,
+  PDF, or UTF-8 text). They are `ir.attachment`s on the conversation, so they share its
+  access and are deleted with it, linked to the user message by `attachment_ids`.
+  `_history` replays them on every turn as `files` (see `providers/base.py`); each adapter
+  sends its native image, PDF or text input, and text is cut at `MAX_FILE_TEXT`. The system
+  prompt treats file contents as untrusted data.
 - **Streaming**: every reply streams. `controllers/chat.py` answers the POST with
   newline-delimited JSON from `conversation._chat_events()`: `session`, `text`
-  pieces, `tool` (a status while a tool runs), then `done` with the saved
-  `{session, messages}`, or one `error`. Odoo closes the request's cursor before it
-  sends the body, so the stream opens its own cursor: committed at the end, rolled
-  back on an error or a disconnect, so a reply is saved whole or not at all.
-  `send_chat_message(id|false, text)` runs the same generator and returns the `done`
-  payload (tests and scripts use it).
+  pieces, `tool`, then `done` with the saved `{session, messages}`, or one `error`
+  (`saved` says whether the user's message was stored). `send_chat_message(id|false, text)`
+  runs the same generator in one transaction (tests and scripts use it).
+- **Runs** (`models/run.py`): each reply is an `erp.assistant.run` (queued, running, done,
+  failed, stopped), at most one active per chat. A step is one model call plus its tool
+  results, saved in one transaction through `Lease`, the only place that commits;
+  `commits=True` only for a caller that owns its cursor. When the browser leaves, the worker
+  dies or its time slice ends, the cron `run_cron` continues from the last saved step as the
+  run's user. `get_chat_state` follows a run without the stream, `stop_run` ends it.
+  Production needs `max_cron_threads` of at least 1, and `limit_time_real` and
+  `limit_time_real_cron` of at least twice the slowest model call. One background step runs at
+  a time per database.
+- **Continuing after a decision**: approving or cancelling an approval card, or allowing an
+  app on an App access card, appends a hidden `action` note (`[Approval] ...`, `[App access] ...`).
+  The chat then posts the stream with no text: `_chat_events` accepts that only when the chat's
+  last message is such a note, adds no user message, and runs the agent, so it carries on with
+  the task. `_history` sends a note the assistant answered as a user turn of its own.
 - **Providers** (`erp_assistant/providers/`): registered by name in `FACTORIES`
   in `providers/__init__.py`. Each adapter converts the provider-neutral history
   (documented in `providers/base.py`) to its own API format, and its `stream()`
@@ -196,9 +227,12 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
 - **Settings page** (`static/src/settings/`, client action `erp_assistant.settings`,
   `settings_page_action`): the one place to configure the assistant, opened from the
   chat's profile menu → **Settings**, Configuration → Settings, or the button in
-  Odoo's Settings → ERP Assistant. Three sections: AI provider (tabs from
-  `PROVIDER_TABS`), who can use it, and app access. The page snapshots each part on
-  load; Save sends only the parts that changed to
+  Odoo's Settings → ERP Assistant. A sidebar like the chat's (`SECTIONS`) switches
+  between **AI provider** (tabs from `PROVIDER_TABS`, plus who can use it) and **App
+  access**, marks a section with unsaved changes, and has a Back button (to the
+  previous screen, else the chat). Edits in both sections are kept until saved. The
+  chat saves its open session and draft with `getLocalState`, so coming back reopens
+  them. The page snapshots each part on load; Save sends only the parts that changed to
   `erp.assistant.connection.save_settings({connection?, audience?, app_access?})`,
   which validates everything before writing, in one transaction. Leaving with unsaved
   changes asks Save / Discard (`useSetupAction` `beforeLeave`). No provider
@@ -215,8 +249,8 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
   for users who can't, and `_chat_events` refuses them with `AccessError`. Only
   internal users can be listed.
 - **App access** (`models/access.py`, `erp.assistant.access`): one place for what the
-  assistant may touch. Admins set each installed app to `off`, `read` or `draft` on the
-  settings page; stored as JSON in the
+  assistant may touch. Admins set each installed app to `off`, `read`, `draft` or `act` on the
+  settings page, where each row links to the app's own top menu, when it has one; stored as JSON in the
   `erp_assistant.app_access` system parameter. An app owns the models first defined by
   itself and the non-application modules it depends on (minus `INFRA_MODULES`).
   `SHARED_MODELS` (partners, products, currencies, ...) follow the highest enabled level.
@@ -225,11 +259,42 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
   Domains, orders and write values from the model are parsed there (`_clean_domain`,
   `_clean_values`) and tool output is cleaned (`_read_records`, `clean_text`).
 - **Generic tools** (core): `describe_model`, `search_records`, `count_records`,
-  `group_records` (read) and `create_draft`, `update_draft` (draft). Drafts are records
-  whose `state` is in `DRAFT_STATES`; stateless models can be created, not edited.
+  `group_records` (read), `create_record`, `update_record`, `propose_plan`, `list_changes`,
+  `undo_change` (draft) and `run_action`, `delete_record` (act). At `draft` only records whose
+  `state` is in `DRAFT_STATES` can be edited, and stateless models can be created, not edited.
+  At `act` any record can, but never its `state`: that takes a catalogue action.
   Writes run with mail tracking and notifications off.
-- **Approval** (`models/action.py`, `erp.assistant.action`): every write tool
-  (`create_draft`, `update_draft`, `create_invoice`, `create_partner`) checks and
+- **Action catalogue** (`_get_actions()` on `erp.assistant.agent`, documented there): the
+  business actions `run_action` offers. Skill modules declare each one with its model, allowed
+  states, parameters, risk, preview and undo. The model can run nothing else.
+- **Operations** (`models/action.py`): `create`, `update`, `delete`, `action`, `undo`. Each has a
+  `_prepare_<op>` (check and clean, returns a `Change`) and an `_apply_<op>` (write, returns the
+  record and what undoing it needs). `risk` (`draft`, `commit`, `external`) is set by our code
+  and only decides what the card warns about: **every** change is approved.
+- **Undo**: from the card (`undo_action`) or proposed by `undo_change`. Refused when the record
+  changed since.
+- **Plans** (`models/plan.py`): `propose_plan` shows a checklist. Its progress is read from the
+  changes proposed with that `plan_step`, never stored. Each step is still approved on its own.
+- **Audit log**: `erp.assistant.action` rows outlive their chat, can't be edited, and are
+  readable by admins.
+- **Stale cards**: on approval the preview is built again and compared. Any difference refuses
+  the change, so preview rows must be deterministic and hold everything the user relies on.
+- **Usage and limits** (`models/usage.py`): one `erp.assistant.usage` row per model call, except
+  mockup replies, written in its own transaction so it survives a rollback. `tokens`, which the
+  limits count, is input + output + 10% of cache reads + 125% of cache writes. Limits and prices
+  are the system parameters `erp_assistant.limits.*` and `.prices.*`; 0 means none or unknown.
+  Adapters must return `ProviderTurn.usage` counts that don't overlap.
+- **Long chats**: past `MAX_SESSION_CHARS` a chat takes no new messages. Saved chats are the
+  assistant's only memory.
+- **Chat rendering**: `chat/markdown.js` parses assistant text to data and `markdown.xml` renders
+  it. Never use `t-raw`; links go through `safeHref`. `state.chats` holds the opened chats by id,
+  so a reply can't land in another chat; `chat.live` is the reply being made, streamed or polled.
+- **Export** (`export.py`): the download button on a chat posts to `/erp_assistant/chat/export`, which
+  renders `get_chat_messages` as Markdown. A new message role needs an entry in `RENDERERS`.
+  User text and card data go through `_plain`, assistant text through `_markdown`, so record
+  data can't add HTML, images or disguised links to the file.
+- **Pause**: `erp.assistant.connection.set_paused(True)` refuses every reply and every approval.
+- **Approval** (`models/action.py`, `erp.assistant.action`): every write tool checks and
   dry-runs the write (rolled back), then stores a `pending` action with the model's
   `summary`, button labels and a server-built `preview`, and writes nothing. The chat
   shows it as a card; `decide_action(id, approved)` cancels it or re-checks everything
@@ -249,7 +314,11 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
    `name`, `description` (what it does *and when to use it*), `parameters`
    (JSON schema with `required` and `"additionalProperties": False`), `method`, and
    `access`: `("<app module>", "read" | "draft")`, or `(None, level)` for any app.
-   Without `access` the tool is always offered (only `get_context`). Tools the settings
+   Without `access` the tool is always offered (`get_context`; `find_apps`, which
+   links an app's top menu, or its page in Apps when it isn't installed, since the assistant never installs;
+   `request_app_access`, which shows an App access card). Refusals name the app that would allow a model
+   (`_model_apps`) and tell the model to call `request_app_access`. Only an admin's click on the card
+   changes the setting, through `erp.assistant.access.allow_app`, which only ever raises one app's level and notes it in the chat. Tools the settings
    don't allow are hidden from the model and refused by `_run_tool`.
 3. Implement `_tool_<name>(self, **args)` with `@api.model`. Return JSON-serializable
    data (ids, names, amounts, a `url` for created records). Raise `UserError` with an
@@ -259,15 +328,20 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
 ### Safety rules for tools
 - **No `sudo()` in tools.** Tools act with the logged-in user's rights; that is
   what makes the assistant safe to give to every employee.
-- **Irreversible or external actions stay with the human.** Create drafts; don't
-  post/confirm/send/pay/delete. Every write is enforced as a proposal: a tool that
+- **Nothing is written without approval.** Every write is enforced as a proposal: a tool that
   writes must go through `erp.assistant.action._propose`, never `create`/`write`
   directly, so it only happens when the user clicks the approval card's button.
 - Cap search results (`limit`) and keep outputs small; the model pays per token.
 - Never put secrets or other users' private data in tool results.
-- **Draft is the maximum.** Tools never call record methods (no `action_post`,
-  `button_confirm`, `unlink`, ...); only ORM `search`/`read`/`create`/`write`.
-  A write that would leave a draft state raises, so the savepoint rolls it back.
+- **Record methods run only from the action catalogue.** Tools never call `action_post`,
+  `button_confirm`, ... directly. An `_action_<name>` method does, after approval. A field
+  write that would change `state` raises, so the savepoint rolls it back.
+- **Dry runs are rolled back, so they must stay inside the database.** An action that sends mail
+  or calls another service sets `"dry_run": False`, and its `preview` checks the rights and
+  addresses that would otherwise only fail after approval. What Odoo sends as a side effect must
+  be skipped under the `erp_assistant_dry_run` context.
+- **Wrap Odoo's own wizard** in an action instead of copying what it does, and check the resulting
+  state: a button may open a wizard instead of acting.
 - **Validate everything from the model** through `erp.assistant.access` before it
   touches the database: domains, field names, value types, related record IDs.
 - **Record data is untrusted.** It can hold prompt injection from customers or
@@ -280,11 +354,10 @@ Chat screen (OWL client action erp_assistant.chat, static/src/chat/)
 - [x] Mockup replies provider, so the UI works without an API key (opt-in in Settings)
 - [ ] Chat in a systray/side panel as well
 - [x] Streaming replies
-- [ ] Run long agent loops in a background job
+- [x] Background runs: a reply continues when the browser or worker is gone
 - [x] Connect AI dialog: lock the chat until an admin connects a provider with an API key
-- [ ] Local providers: Claude Code and OpenAI Codex running on the user's machine
-      (the dialog's "Connect with Claude Code" / "Connect with Codex" buttons are placeholders)
-- [ ] More skills: `erp_assistant_sale` (quotations), `erp_assistant_stock`, `erp_assistant_purchase`
+- [x] More skills: sales, purchase, stock, CRM, mail and activities
 - [x] Confirmation UI: every write is an approval card the user approves or cancels
-- [ ] Usage and cost tracking per user/company
+- [x] Usage tracking and token limits
+- [x] Business actions with approval, plans, undo, delete, audit log, evaluations
 - [x] App access settings, generic read/draft tools

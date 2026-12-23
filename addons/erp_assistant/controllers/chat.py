@@ -1,10 +1,14 @@
 import json
 import logging
+from contextlib import closing
 
-from odoo import _, api, http
+from odoo import _, api, fields, http
 from odoo.exceptions import UserError
-from odoo.http import request
+from odoo.http import content_disposition, request
 from odoo.modules.registry import Registry
+from odoo.tools.misc import format_datetime
+
+from ..export import chat_to_markdown
 
 _logger = logging.getLogger(__name__)
 
@@ -25,22 +29,27 @@ def _line(event):
     return (json.dumps(event) + "\n").encode()
 
 
-def _stream(dbname, uid, context, conversation_id, text):
-    # Odoo closes the request's cursor before it sends the body, so the reply
-    # runs in its own transaction: committed at the end, rolled back on an
-    # error or when the browser disconnects mid-reply.
+def _stream(dbname, uid, context, conversation_id, text, files):
+    # Odoo closes the request's cursor before it sends the body, so the reply has
+    # its own, committed after each step (see erp.assistant.run). An error before the
+    # message is stored saves nothing.
+    saved = False
     with Registry(dbname).check_signaling().cursor() as cr:
         env = api.Environment(cr, uid, context)
         try:
-            for event in env["erp.assistant.conversation"]._chat_events(conversation_id, text):
-                yield _line(event)
+            events = env["erp.assistant.conversation"]._chat_events(conversation_id, text, files, commits=True)
+            # When the browser disconnects, closing hands the reply over while the cursor is open.
+            with closing(events):
+                for event in events:
+                    saved = saved or event["type"] == "session"
+                    yield _line(event)
         except UserError as e:
             cr.rollback()
-            yield _line({"type": "error", "message": e.args[0]})
+            yield _line({"type": "error", "message": e.args[0], "saved": saved})
         except Exception:
             cr.rollback()
             _logger.exception("ERP Assistant chat stream failed")
-            yield _line({"type": "error", "message": _("Something went wrong. Please try again.")})
+            yield _line({"type": "error", "message": _("Something went wrong. Please try again."), "saved": saved})
 
 
 class ErpAssistantChat(http.Controller):
@@ -52,9 +61,28 @@ class ErpAssistantChat(http.Controller):
         company_ids = _parse_company_ids(allowed_company_ids)
         if company_ids:
             context["allowed_company_ids"] = company_ids
-        body = _stream(request.db, request.env.uid, context, _parse_id(conversation_id), text)
+        # Read the uploads now: they are closed with the request, before the body is sent.
+        files = [(f.filename or "file", f.read()) for f in request.httprequest.files.getlist("files")]
+        body = _stream(request.db, request.env.uid, context, _parse_id(conversation_id), text, files)
         return request.make_response(body, headers=[
             ("Content-Type", "application/x-ndjson; charset=utf-8"),
             ("Cache-Control", "no-cache"),
             ("X-Accel-Buffering", "no"),
+        ])
+
+    @http.route("/erp_assistant/chat/export", type="http", auth="user", methods=["POST"])
+    def chat_export(self, conversation_id="", **kwargs):
+        """The chat as a Markdown file, holding what its owner sees on the chat screen."""
+        conversation = request.env["erp.assistant.conversation"].browse(_parse_id(conversation_id)).exists()
+        if not conversation:
+            raise request.not_found()
+        content = chat_to_markdown(
+            conversation.name,
+            format_datetime(request.env, fields.Datetime.now()),
+            conversation.get_chat_messages(),
+            conversation.get_base_url(),
+        )
+        return request.make_response(content, headers=[
+            ("Content-Type", "text/markdown; charset=utf-8"),
+            ("Content-Disposition", content_disposition(f"{conversation.name}.md")),
         ])

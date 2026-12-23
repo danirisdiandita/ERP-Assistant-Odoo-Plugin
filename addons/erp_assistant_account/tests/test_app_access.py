@@ -1,13 +1,15 @@
 import json
 
 from odoo import Command
+from odoo.exceptions import AccessError
 from odoo.tests import new_test_user, tagged
 
 from odoo.addons.account.tests.common import AccountTestInvoicingCommon
 from odoo.addons.erp_assistant.tests.common import chat_agent, fake_provider, run_tool, text_turn, tool_turn
 
-READ_TOOLS = {"get_context", "describe_model", "search_records", "count_records", "group_records"}
-DRAFT_TOOLS = {"create_draft", "update_draft"}
+READ_TOOLS = {"list_activities", "find_apps", "request_app_access", "get_context", "describe_model", "search_records", "count_records", "group_records"}
+DRAFT_TOOLS = {"create_record", "update_record", "propose_plan", "list_changes", "undo_change"}
+ACT_TOOLS = {"run_action", "delete_record"}
 
 
 @tagged("post_install", "-at_install")
@@ -35,8 +37,11 @@ class TestAppAccess(AccountTestInvoicingCommon):
         """Propose a write, approve it, and return the written record's result."""
         proposal = self.run_tool(name, **arguments)
         self.assertEqual(proposal["status"], "awaiting_approval")
+        # As in the chat, where approving is a later request that reads the change back from the database.
+        self.env.flush_all()
+        self.env.invalidate_all()
         card = self.env["erp.assistant.action"].decide_action(proposal["action_id"], True)
-        self.assertEqual(card["state"], "done", card["error"])
+        self.assertEqual(card["state"], "done", (card["error"], card["preview"]))
         return card["result"]
 
     def assert_refused(self, name, agent=None, **arguments):
@@ -57,9 +62,53 @@ class TestAppAccess(AccountTestInvoicingCommon):
 
     # ---------------------------------------------------------------- settings
 
+    def test_refusals_name_the_app_and_its_card_lets_an_admin_allow_it(self):
+        self.set_access("off")
+        refusal = self.assert_refused("describe_model", model="account.move")
+        self.assertIn("request_app_access", refusal)
+        self.assertIn("account", refusal)
+
+        request = {"app": "account", "level": "draft", "reason": "To draft the invoice from the PDF."}
+        turns = [tool_turn("request_app_access", request), text_turn("Allow Invoicing below, then I'll continue.")]
+        conversation = self.env["erp.assistant.conversation"]
+        with fake_provider(self.env, turns):
+            session = conversation.send_chat_message(False, "Invoice this")["session"]
+        chat = conversation.browse(session["id"])
+        card = chat.get_chat_messages()[-1]
+        self.assertEqual((card["role"], card["app"], card["level"], card["requested"]), ("access", "account", "off", "draft"))
+        self.assertEqual(card["reason"], "To draft the invoice from the PDF.")
+        self.assertTrue(card["can_change"])
+
+        user = new_test_user(self.env, login="access_card_user", groups="base.group_user")
+        with self.assertRaises(AccessError):
+            self.env["erp.assistant.access"].with_user(user).allow_app("account", "draft")
+
+        foreign = conversation.with_user(user).create({})
+        with self.assertRaises(AccessError):
+            self.env["erp.assistant.access"].allow_app("account", "draft", foreign.id)
+        self.assertEqual(self.env["erp.assistant.access"].allow_app("account", "draft", chat.id), "draft")
+        self.assertEqual(chat.get_chat_messages()[-1]["level"], "draft")
+        with fake_provider(self.env, [text_turn("Drafting the invoice now.")]) as provider:
+            messages = conversation.send_chat_message(chat.id, "")["messages"]
+        self.assertEqual(provider.calls[0][-1]["content"],
+                         "[App access] The user allowed the app account at level draft. Continue the task.")
+        self.assertEqual(messages[-1]["content"], "Drafting the invoice now.")
+        self.assertEqual(self.env["erp.assistant.access"].allow_app("account", "read"), "draft")
+        self.assertIn("create_record", self.tool_names())
+
+    def test_allowing_an_app_keeps_working_with_a_stored_app_it_does_not_list(self):
+        self.env["ir.config_parameter"].set_param("erp_assistant.app_access", '{"contacts": "read", "account": "read"}')
+        self.assertEqual(self.env["erp.assistant.access"].allow_app("account", "act"), "act")
+
+    def test_requesting_an_allowed_app_shows_no_card(self):
+        self.set_access("draft")
+        self.assertEqual(self.run_tool("request_app_access", app="account", level="read", reason="x")["status"],
+                         "already_allowed")
+        self.assert_refused("request_app_access", app="mail", level="read", reason="x")
+
     def test_tools_follow_the_level(self):
         self.set_access("off")
-        self.assertEqual(self.tool_names(), {"get_context"})
+        self.assertEqual(self.tool_names(), {"find_apps", "request_app_access", "get_context"})
         self.assert_refused("search_partners", query="a")
         self.set_access("read")
         self.assertEqual(self.tool_names(), READ_TOOLS | {"search_partners", "search_products"})
@@ -74,6 +123,9 @@ class TestAppAccess(AccountTestInvoicingCommon):
             | DRAFT_TOOLS
             | {"search_partners", "search_products", "create_partner", "create_invoice"},
         )
+        drafting = self.tool_names()
+        self.set_access("act")
+        self.assertEqual(self.tool_names(), drafting | ACT_TOOLS)
 
     def test_account_is_listed(self):
         self.set_access("read")
@@ -102,8 +154,8 @@ class TestAppAccess(AccountTestInvoicingCommon):
         self.assertEqual(row["invoice_line_ids"]["count"], 1)
         self.assertEqual(row["url"], f"/web#id={self.draft.id}&model=account.move&view_type=form")
         self.assertIn(
-            "App access",
-            self.assert_refused("create_draft", model="account.move", values=self.invoice_values()),
+            "request_app_access",
+            self.assert_refused("create_record", model="account.move", values=self.invoice_values()),
         )
 
     def test_count_and_group(self):
@@ -149,7 +201,7 @@ class TestAppAccess(AccountTestInvoicingCommon):
             with self.subTest(model):
                 self.assert_refused("search_records", model=model)
                 self.assert_refused("describe_model", model=model)
-                self.assert_refused("create_draft", model=model, values={"name": "x"})
+                self.assert_refused("create_record", model=model, values={"name": "x"})
 
     def test_domain_through_denied_model_and_bad_operator_refused(self):
         self.set_access("read")
@@ -190,7 +242,7 @@ class TestAppAccess(AccountTestInvoicingCommon):
             "search_records", agent=agent, model="account.move", domain=[["id", "=", self.draft.id]]
         )
         self.assert_refused(
-            "create_draft",
+            "create_record",
             agent=chat_agent(self.env(user=billing)),
             model="account.account",
             values={"name": "Hack", "code": "999999"},
@@ -198,10 +250,10 @@ class TestAppAccess(AccountTestInvoicingCommon):
 
     # ------------------------------------------------------------------- draft
 
-    def test_create_draft_invoice_with_lines(self):
+    def test_create_record_invoice_with_lines(self):
         self.set_access("draft")
         result = self.run_approved(
-            "create_draft",
+            "create_record",
             model="account.move",
             values=self.invoice_values(
                 ref="PO\u200b-42\x07",
@@ -218,7 +270,7 @@ class TestAppAccess(AccountTestInvoicingCommon):
         self.assertNotIn("<script>", str(move.narration))
         self.assertEqual(result["state"], "draft")
 
-    def test_create_draft_refusals_leave_nothing_behind(self):
+    def test_create_record_refusals_leave_nothing_behind(self):
         self.set_access("draft")
         count = self.env["account.move"].search_count([])
         cases = {
@@ -235,13 +287,13 @@ class TestAppAccess(AccountTestInvoicingCommon):
         }
         for label, values in cases.items():
             with self.subTest(label):
-                self.assert_refused("create_draft", model="account.move", values=values)
+                self.assert_refused("create_record", model="account.move", values=values)
         self.assertEqual(self.env["account.move"].search_count([]), count)
 
     def test_cannot_add_a_line_to_a_posted_invoice(self):
         self.set_access("draft")
         result = self.assert_refused(
-            "create_draft",
+            "create_record",
             model="account.move.line",
             values={
                 "move_id": self.posted.id,
@@ -251,14 +303,14 @@ class TestAppAccess(AccountTestInvoicingCommon):
         )
         self.assertIn("not a draft", result)
 
-    def test_update_draft_only_on_drafts(self):
+    def test_update_record_only_on_drafts(self):
         self.set_access("draft")
         self.run_approved(
-            "update_draft", model="account.move", record_id=self.draft.id, values={"ref": "Updated"}
+            "update_record", model="account.move", record_id=self.draft.id, values={"ref": "Updated"}
         )
         self.assertEqual(self.draft.ref, "Updated")
         self.run_approved(
-            "update_draft",
+            "update_record",
             model="account.move",
             record_id=self.draft.id,
             values={
@@ -269,34 +321,34 @@ class TestAppAccess(AccountTestInvoicingCommon):
         self.assertIn(
             "not a draft",
             self.assert_refused(
-                "update_draft", model="account.move", record_id=self.posted.id, values={"ref": "Changed"}
+                "update_record", model="account.move", record_id=self.posted.id, values={"ref": "Changed"}
             ),
         )
         self.assertNotEqual(self.posted.ref, "Changed")
         self.assert_refused(
-            "update_draft", model="account.move", record_id=self.draft.id, values={"state": "posted"}
+            "update_record", model="account.move", record_id=self.draft.id, values={"state": "posted"}
         )
         self.assert_refused(
-            "update_draft", model="account.move", record_id=self.draft.id, values={"move_type": "entry"}
+            "update_record", model="account.move", record_id=self.draft.id, values={"move_type": "entry"}
         )
 
     def test_stateless_partner_create_but_no_update(self):
         self.set_access("draft")
         result = self.run_approved(
-            "create_draft", model="res.partner", values={"name": "New Customer", "is_company": True}
+            "create_record", model="res.partner", values={"name": "New Customer", "is_company": True}
         )
         partner = self.env["res.partner"].browse(result["id"])
         self.assertEqual(partner.name, "New Customer")
         self.assertIn(
             "only edit drafts",
             self.assert_refused(
-                "update_draft", model="res.partner", record_id=partner.id, values={"name": "Renamed"}
+                "update_record", model="res.partner", record_id=partner.id, values={"name": "Renamed"}
             ),
         )
 
     def test_writes_post_no_chatter(self):
         self.set_access("draft")
-        result = self.run_approved("create_draft", model="account.move", values=self.invoice_values())
+        result = self.run_approved("create_record", model="account.move", values=self.invoice_values())
         move = self.env["account.move"].browse(result["id"])
         self.assertFalse(move.message_ids)
         self.assertFalse(move.message_follower_ids)

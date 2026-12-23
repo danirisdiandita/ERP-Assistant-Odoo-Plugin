@@ -2,11 +2,11 @@
 
 // Absolute URLs, or Odoo record URLs (`/web#...` before 17.2, `/odoo/...` after)
 // that start a word, so a path inside another URL or word is not split off.
-const URL_PATTERN = /https?:\/\/[^\s<>"']+|(?<![\w/])\/(?:web#|odoo\/)[^\s<>"']+/g;
+export const URL_PATTERN = /https?:\/\/[^\s<>"']+|(?<![\w/])\/(?:web#|odoo\/)[^\s<>"']+/g;
 const TRAILING_PUNCTUATION = /[.,;:!?)]+$/;
 
 /**
- * Split message text into plain text and link segments, in order.
+ * Split text the user typed, which is not Markdown, into plain text and link segments, in order.
  *
  * @param {string} text
  * @returns {Array<{type: "text", value: string} | {type: "link", value: string, href: string}>}

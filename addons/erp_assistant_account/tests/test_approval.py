@@ -36,6 +36,9 @@ class TestApproval(AccountTestInvoicingCommon):
         return self.Action.browse(json.loads(result)["action_id"])
 
     def decide(self, action, approved):
+        # As in the chat, where approving is a later request that reads the change back from the database.
+        self.env.flush_all()
+        self.env.invalidate_all()
         return self.Action.decide_action(action.id, approved)
 
     def test_proposal_writes_nothing_and_previews_names(self):
@@ -50,6 +53,15 @@ class TestApproval(AccountTestInvoicingCommon):
         self.assertNotIn(f": {self.product_a.id},", values)
         self.assertEqual(preview["Type"], "Customer Invoice")
         self.assertIn("Total", preview)
+
+    def test_records_whose_state_follows_their_parent_can_be_drafted(self):
+        action = self.propose("create_record", model="account.payment", summary="Payment from partner_a", values={
+            "payment_type": "inbound", "partner_type": "customer", "partner_id": self.partner_a.id, "amount": 10,
+        })
+        card = self.decide(action, True)
+        self.assertEqual(card["state"], "done", card["error"])
+        payment = self.env["account.payment"].browse(card["result"]["id"])
+        self.assertEqual((payment.state, payment.amount, payment.partner_id), ("draft", 10, self.partner_a))
 
     def test_approve_creates_one_draft_and_is_idempotent(self):
         count = self.Move.search_count([])
@@ -116,7 +128,7 @@ class TestApproval(AccountTestInvoicingCommon):
 
     def test_record_posted_before_approval_fails(self):
         action = self.propose(
-            "update_draft", model="account.move", record_id=self.draft.id, values={"ref": "Changed"}
+            "update_record", model="account.move", record_id=self.draft.id, values={"ref": "Changed"}
         )
         self.assertEqual(action.preview[0]["value"], self.draft.display_name)
         self.draft.action_post()
@@ -169,12 +181,15 @@ class TestApproval(AccountTestInvoicingCommon):
             "summary": "Draft invoice for partner_a",
             "approve_label": "Create draft invoice",
         }
-        with fake_provider(self.env, [tool_turn("create_invoice", proposal), text_turn("Approve it below.")]):
+        turn = tool_turn("create_invoice", proposal)
+        turn.model = "test-model"
+        with fake_provider(self.env, [turn, text_turn("Approve it below.")]):
             self.conversation.send_chat_message(self.conversation.id, "Invoice partner_a")
         messages = self.conversation.get_chat_messages()
         pending = messages[-1]
         self.assertEqual((pending["role"], pending["action"]["state"]), ("action", "pending"))
         self.assertEqual(pending["action"]["approve_label"], "Create draft invoice")
+        self.assertEqual(self.Action.browse(pending["action"]["id"]).ai_model, "test-model")
 
         card = self.decide(self.Action.browse(pending["action"]["id"]), True)
         messages = self.conversation.get_chat_messages()
@@ -196,7 +211,11 @@ class TestApproval(AccountTestInvoicingCommon):
         openai = to_openai_messages("sys", history)
         self.assertEqual(openai[-1], {"role": "user", "content": history[-1]["content"]})
 
-    def test_deleting_the_chat_deletes_its_actions(self):
-        action = self.propose(summary="Invoice partner_a")
+    def test_deleting_the_chat_keeps_its_changes_as_audit_log(self):
+        done = self.propose(summary="Invoice partner_a")
+        self.decide(done, True)
+        pending = self.propose(summary="Another")
         self.conversation.unlink()
-        self.assertFalse(action.exists())
+        self.assertEqual((done.state, pending.state), ("done", "expired"))
+        self.assertFalse(done.conversation_id)
+        self.assertEqual(self.Action.undo_action(done.id)["state"], "undone")

@@ -25,10 +25,7 @@ git worktree add -b feat/<slug> ../odoo-development.worktrees/feat-<slug> local
 cd ../odoo-development.worktrees/feat-<slug>
 
 # 3. Work and commit there. Run the tests against the worktree's addons:
-docker compose -f ../../odoo-development/docker-compose.yml run --rm \
-  -v "$PWD:/mnt/repo" odoo \
-  odoo -d dev -u erp_assistant,erp_assistant_account \
-  --test-enable --test-tags /erp_assistant,/erp_assistant_account --stop-after-init
+scripts/test.sh
 
 # 4. When done, merge into `local` from the main checkout
 cd /home/dani/Services/wicara/odoo-development

@@ -1,7 +1,9 @@
 from dataclasses import dataclass, field
 
 # Neutral history format passed to every adapter (a list of dicts):
-#   {"role": "user", "content": str}
+#   {"role": "user", "content": str, "files": [file, ...]}
+#     file: {"name", "kind": "image" | "pdf" | "text", "mimetype",
+#            "data": base64 str (image, pdf) | "text": str (text)}
 #   {"role": "assistant", "content": str, "tool_calls": [{"id", "name", "arguments"}],
 #    "provider": str, "raw": provider-native content or None}
 #   {"role": "tool", "tool_call_id": str, "name": str, "content": str, "is_error": bool}
@@ -33,6 +35,9 @@ class ProviderTurn:
     # provider (Claude needs its thinking blocks back as they were sent).
     raw: object = None
     model: str = ""
+    # {"input", "output", "cache_read", "cache_write"} token counts. They don't overlap:
+    # "input" leaves out the tokens read from or written to the provider's cache.
+    usage: dict = field(default_factory=dict)
 
 
 def finish(stream):

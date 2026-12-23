@@ -8,9 +8,11 @@ from odoo.exceptions import AccessError, UserError
 from odoo.modules.module import get_manifest
 from odoo.tools import html2plaintext, plaintext2html
 
-ACCESS_LEVELS = ["off", "read", "draft"]
+# "act" adds the declared business actions, deleting, and editing records past draft.
+ACCESS_LEVELS = ["off", "read", "draft", "act"]
 DRAFT_STATES = frozenset({"draft", "new"})
 APP_ACCESS_PARAM = "erp_assistant.app_access"
+ACCESS_NOTE = "[App access] The user allowed the app {app} at level {level}. Continue the task."
 
 # Plumbing modules: their models are never business data, and an app's
 # dependency walk stops at them.
@@ -261,6 +263,36 @@ class ErpAssistantAccess(models.AbstractModel):
         self.env["ir.config_parameter"].sudo().set_param(APP_ACCESS_PARAM, json.dumps(stored))
         return self.get_app_access()
 
+    @api.model
+    def allow_app(self, module, level, conversation_id=False):
+        """Raise one app to ``level``, from an App access card in the chat; never lowers it.
+
+        With ``conversation_id`` the chat gets a note of it, so the assistant can continue.
+        """
+        self._check_admin()
+        if level not in ACCESS_LEVELS[1:]:
+            raise UserError(_("Unknown access level %s.", level))
+        levels = self._app_levels()
+        if ACCESS_LEVELS.index(levels.get(module, "off")) < ACCESS_LEVELS.index(level):
+            # An app without models of its own can be stored but not saved again.
+            kept = {app: kept for app, kept in levels.items() if self._app_models(app)}
+            self.save_app_access({**kept, module: level})
+        allowed = self._app_levels().get(module, "off")
+        if conversation_id:
+            conversation = self.env["erp.assistant.conversation"].browse(
+                conversation_id if isinstance(conversation_id, int) else []
+            ).exists()
+            if not conversation:
+                raise UserError(_("This chat no longer exists."))
+            conversation.check_access_rule("write")
+            conversation._add_message("action", content=ACCESS_NOTE.format(app=module, level=allowed))
+        return allowed
+
+    @api.model
+    def _model_apps(self, model):
+        """The installed apps whose setting opens ``model``."""
+        return [app for app in self._installed_apps() if model in self._app_models(app)]
+
     def _check_admin(self):
         if not self.env.is_system():
             raise AccessError(_("Only administrators can change what the assistant may use."))
@@ -350,27 +382,39 @@ class ErpAssistantAccess(models.AbstractModel):
         allowed = self._allowed_models().get(model, "off") if isinstance(model, str) else "off"
         if ACCESS_LEVELS.index(allowed) >= ACCESS_LEVELS.index(level):
             return self.env[model]
+        apps = self._model_apps(model) if isinstance(model, str) and self._is_open(model) else []
         if allowed == "read":
-            raise UserError(
-                _(
-                    "The assistant may only read %(model)s, not create or edit drafts. An administrator "
-                    "can allow drafts for the app in ERP Assistant > App access.",
-                    model=model,
-                )
+            message = _("The assistant may only read %(model)s, not create or edit drafts.", model=model)
+        elif allowed == "draft":
+            message = _("The assistant may only draft %(model)s, not act on it.", model=model)
+        else:
+            message = _("The assistant may not use %(model)s.", model=model)
+        if apps:
+            message += " " + _(
+                "It belongs to the app %(apps)s: call request_app_access with that app and level %(level)s.",
+                apps=", ".join(apps), level=level,
             )
-        raise UserError(
-            _(
-                "The assistant may not use %(model)s. An administrator can enable the app in "
-                "ERP Assistant > App access.",
-                model=model,
-            )
-        )
+        else:
+            message += " " + _("No App access setting can allow it.")
+        raise UserError(message)
+
+    @api.model
+    def _can_act(self, model):
+        return self._allowed_models().get(model) == "act"
 
     @api.model
     def _check_creatable(self, model):
-        """Raise unless the assistant may create ``model`` records and they start as drafts."""
+        """Raise unless the assistant may create ``model`` records and they start as drafts,
+        or its app allows actions.
+
+        A related state (an order line's, a payment's) follows its parent, which must
+        be a draft: ``_apply`` refuses a created record that is not one.
+        """
         records = self._check(model, "draft")
-        if "state" in records._fields and records.default_get(["state"]).get("state") not in DRAFT_STATES:
+        state = records._fields.get("state")
+        if self._can_act(model):
+            return records
+        if state and not state.related and records.default_get(["state"]).get("state") not in DRAFT_STATES:
             raise UserError(
                 _("%s records do not start as drafts, so the assistant cannot create them.", model)
             )
@@ -385,7 +429,7 @@ class ErpAssistantAccess(models.AbstractModel):
             f.type == "one2many" and f.comodel_name == model and f.inverse_name == name
             for f in parent_model._fields.values()
         )
-        if is_line_of and "state" in parent_model._fields:
+        if is_line_of and "state" in parent_model._fields and not self._can_act(field.comodel_name):
             parent = parent_model.browse(record_id)
             if parent.state not in DRAFT_STATES:
                 raise UserError(

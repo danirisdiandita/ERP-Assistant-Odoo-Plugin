@@ -17,8 +17,8 @@ class TestChatStream(HttpCase):
         self.authenticate("stream_user", "stream_user")
         self.Conversation = self.env["erp.assistant.conversation"].with_user(self.user)
 
-    def post(self, **data):
-        response = self.url_open(URL, data={"csrf_token": http.Request.csrf_token(self), **data})
+    def post(self, files=None, **data):
+        response = self.url_open(URL, data={"csrf_token": http.Request.csrf_token(self), **data}, files=files)
         self.assertEqual(response.status_code, 200)
         self.assertIn("application/x-ndjson", response.headers["Content-Type"])
         return [json.loads(line) for line in response.text.splitlines()]
@@ -37,7 +37,7 @@ class TestChatStream(HttpCase):
     def test_errors_come_back_as_an_event_and_save_nothing(self):
         with fake_provider(self.env, []):
             events = self.post(text="   ")
-        self.assertEqual(events, [{"type": "error", "message": "Type a message first."}])
+        self.assertEqual(events, [{"type": "error", "message": "Type a message first.", "saved": False}])
         self.assertFalse(self.Conversation.search([("user_id", "=", self.user.id)]))
 
     def test_another_users_chat_is_refused(self):
@@ -52,3 +52,11 @@ class TestChatStream(HttpCase):
         with fake_provider(self.env, [text_turn("Hi")]):
             events = self.post(text="Hi", allowed_company_ids="[999999]")
         self.assertEqual([e["type"] for e in events], ["error"])
+
+    def test_uploaded_files_are_stored_with_the_message(self):
+        files = [("files", ("prices.csv", b"product,price\nDesk,150\n")), ("files", ("notes.txt", b"Due Friday"))]
+        with fake_provider(self.env, [text_turn("Two files.")]) as provider:
+            events = self.post(files=files, text="Read these", conversation_id="")
+        self.assertEqual(events[-1]["type"], "done")
+        self.assertEqual([f["name"] for f in events[-1]["messages"][0]["files"]], ["prices.csv", "notes.txt"])
+        self.assertEqual(provider.calls[0][-1]["files"][1]["text"], "Due Friday")
